@@ -1,50 +1,18 @@
 /**
- * @file engine_controllers.c
+ * @file controllers.c
  * @brief Ports of the keyboard and mouse building blocks.
  *
- * Each function does what the block's function in Controllers.dll (or
- * TT_Toolbox_RT.dll) does, reading the input state the host gives the engine
- * (nmo_engine_set_key() and the mouse functions) in place of the input
- * manager. There is no window: an action counts as inside the 3D window.
- * Show Mouse Cursor sets the cursor visibility the engine keeps.
+ * Each function does what the block's function in Controllers.dll does,
+ * reading the input state the host gives the engine (nmo_engine_set_key() and
+ * the mouse functions) in place of the input manager. There is no window: an
+ * action counts as inside the 3D window. TT_Key Waiter and TT InputString
+ * (TT_Toolbox_RT.dll) are here with the blocks they vary.
  */
 
-#include "engine_internal.h"
+#include "../engine_block_util.h"
 
 #include <stdlib.h>
 #include <string.h>
-
-typedef nmo_engine_block_t blk_t;
-
-#define IN_ACTIVE(b, i) nmo_engine_block_is_input_active((b), (i))
-#define IN_OFF(b, i) nmo_engine_block_activate_input((b), (i), false)
-#define OUT_ON(b, i) nmo_engine_block_activate_output((b), (i), true)
-
-static int32_t get_in_int(blk_t *b, int pos, int32_t fallback)
-{
-    int32_t value = fallback;
-    nmo_engine_block_get_input_value(b, pos, &value, sizeof(value));
-    return value;
-}
-
-static int32_t get_out_int(blk_t *b, int pos)
-{
-    int32_t value = 0;
-    nmo_engine_block_get_output_value(b, pos, &value, sizeof(value));
-    return value;
-}
-
-static int32_t get_local_int(blk_t *b, int pos, int32_t fallback)
-{
-    int32_t value = fallback;
-    nmo_engine_block_get_local_value(b, pos, &value, sizeof(value));
-    return value;
-}
-
-static void set_out_int(blk_t *b, int pos, int32_t value)
-{
-    nmo_engine_block_set_output_value(b, pos, &value, sizeof(value));
-}
 
 static bool key_down(blk_t *b, uint32_t key)
 {
@@ -260,15 +228,22 @@ static int bb_get_mouse_displacement(blk_t *b)
 
 /* Input String's locals: its settings, then the caret, the text (with '\b' at the caret), On */
 #define IS_MAX_SIZE 0
+
 #define IS_MULTILINE 2
+
 #define IS_DISABLED 3
+
 #define IS_USE_CARET 4
+
 #define IS_CARET 5
+
 #define IS_TEXT 6
+
 #define IS_ON 7
 
 /* Disable Keyboard Section's bits */
 #define IS_NO_NUMPAD 1
+
 #define IS_NO_ARROWS 2
 
 /*
@@ -444,7 +419,9 @@ static void is_set_string(blk_t *b, const char *str, int caret, bool with_caret)
 
 /* What the frame's keys did to an Input String's text */
 #define IS_EDIT_NONE 0
+
 #define IS_EDIT_CHANGED 1
+
 #define IS_EDIT_ENDED 2 /* the end key (the keys after it unread) */
 
 /*
@@ -781,18 +758,7 @@ static int cb_tt_input_string(blk_t *b, uint32_t message)
     return NMO_ENGINE_BR_OK;
 }
 
-/* Show Mouse Cursor (Visuals): shows or hides the cursor (CKInputManager::ShowCursor). */
-static int bb_show_mouse_cursor(blk_t *b)
-{
-    IN_OFF(b, 0);
-    OUT_ON(b, 0);
-    nmo_engine_block_engine(b)->input.cursor_hidden = get_in_int(b, 0, 0) == 0;
-    eng_emit(b->engine, NMO_ENGINE_EVENT_EFFECT, b->node, 0, 0);
-    return NMO_ENGINE_BR_OK;
-}
-
 static const nmo_engine_block_desc_t eng_controller_blocks[] = {
-    {NMO_GUID(0x16f6368f, 0x506b60fc), "Show Mouse Cursor", bb_show_mouse_cursor, NULL, NULL},
     {NMO_GUID(0x1af2274b, 0x6b8c1524), "Key Event", bb_key_event, NULL, NULL},
     {NMO_GUID(0x016d010b, 0x017d010b), "Key Waiter", bb_key_waiter, cb_key_waiter, NULL},
     {NMO_GUID(0x2ffb3ef0, 0x21807ae3), "TT_Key Waiter", bb_tt_key_waiter, cb_tt_key_waiter, NULL},
@@ -808,11 +774,5 @@ static const nmo_engine_block_desc_t eng_controller_blocks[] = {
 
 nmo_status_t eng_register_controllers(nmo_engine_t *engine)
 {
-    for (size_t i = 0; i < sizeof(eng_controller_blocks) / sizeof(eng_controller_blocks[0]); i++) {
-        nmo_status_t status = nmo_engine_register_block(engine, &eng_controller_blocks[i]);
-        if (status != NMO_OK) {
-            return status;
-        }
-    }
-    return NMO_OK;
+    return ENG_REGISTER_BLOCKS(engine, eng_controller_blocks);
 }

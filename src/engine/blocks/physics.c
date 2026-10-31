@@ -1,5 +1,5 @@
 /**
- * @file engine_physics.c
+ * @file physics.c
  * @brief The physics blocks of physics_RT and what CKIpionManager keeps for
  *        them, without a simulation.
  *
@@ -15,7 +15,7 @@
  * without one, nothing moves.
  */
 
-#include "engine_internal.h"
+#include "../engine_block_util.h"
 
 #include "format/nmo_object.h"
 #include "object/builtin/nmo_mesh_schemas.h"
@@ -26,40 +26,6 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
-
-typedef nmo_engine_block_t blk_t;
-
-#define IN_ACTIVE(b, i) nmo_engine_block_is_input_active((b), (i))
-#define IN_OFF(b, i) nmo_engine_block_activate_input((b), (i), false)
-#define OUT_ON(b, i) nmo_engine_block_activate_output((b), (i), true)
-
-static int32_t get_in_int(blk_t *b, int pos, int32_t fallback)
-{
-    int32_t value = fallback;
-    nmo_engine_block_get_input_value(b, pos, &value, sizeof(value));
-    return value;
-}
-
-static float get_in_float(blk_t *b, int pos, float fallback)
-{
-    float value = fallback;
-    nmo_engine_block_get_input_value(b, pos, &value, sizeof(value));
-    return value;
-}
-
-static eng_vector_t get_in_vector(blk_t *b, int pos)
-{
-    eng_vector_t value = {0.0f, 0.0f, 0.0f};
-    nmo_engine_block_get_input_value(b, pos, &value, sizeof(value));
-    return value;
-}
-
-static int32_t get_local_int(blk_t *b, int pos, int32_t fallback)
-{
-    int32_t value = fallback;
-    nmo_engine_block_get_local_value(b, pos, &value, sizeof(value));
-    return value;
-}
 
 /* An input string, "" for none */
 static const char *get_in_string(blk_t *b, int pos)
@@ -329,7 +295,7 @@ static bool call_constraint(nmo_engine_t *engine, int32_t node,
         /* PhysicsForceCall: Force Value along Direction (in Direction Ref's
          * space; X for none), at Position (the object's own with the target
          * as Pos Referential, else in Pos Referential's space) */
-        eng_vector_t position = get_in_vector(b, 0), direction = get_in_vector(b, 2);
+        eng_vector_t position = get_in_vector(b, 0, 0.0f, 0.0f, 0.0f), direction = get_in_vector(b, 2, 0.0f, 0.0f, 0.0f);
         nmo_object_id_t referential = nmo_engine_block_get_input_object(b, 1);
         int32_t direction_ref = entity_of(engine, nmo_engine_block_get_input_object(b, 3));
         float value = get_in_float(b, 4, 10.0f);
@@ -385,7 +351,7 @@ static bool call_constraint(nmo_engine_t *engine, int32_t node,
         c.axis[2] = p2.z - p1.z;
     } else if (kind == NMO_ENGINE_PHYSICS_SPRING) {
         /* Spring: between a point of each, in its referential's space */
-        eng_vector_t p1 = get_in_vector(b, 1), p2 = get_in_vector(b, 3);
+        eng_vector_t p1 = get_in_vector(b, 1, 0.0f, 0.0f, 0.0f), p2 = get_in_vector(b, 3, 0.0f, 0.0f, 0.0f);
         set3(c.anchor, to_world(engine, nmo_engine_block_get_input_object(b, 2), p1));
         set3(c.anchor2, to_world(engine, nmo_engine_block_get_input_object(b, 4), p2));
         c.length = get_in_float(b, 5, 1.0f);
@@ -394,7 +360,7 @@ static bool call_constraint(nmo_engine_t *engine, int32_t node,
         c.global_damping = get_in_float(b, 8, 0.1f);
     } else {
         /* Ball Joint: at Position 1, in Referential 1's space */
-        eng_vector_t p = get_in_vector(b, 1);
+        eng_vector_t p = get_in_vector(b, 1, 0.0f, 0.0f, 0.0f);
         set3(c.anchor, to_world(engine, nmo_engine_block_get_input_object(b, 2), p));
     }
     eng_physics_constraint_t *record = NULL;
@@ -572,8 +538,8 @@ static bool call_continuous_contact(nmo_engine_t *engine, int32_t node)
 static int32_t attribute_named(const nmo_engine_t *engine, nmo_object_id_t object, const char *name,
                                int32_t fallback)
 {
-    for (size_t t = 0; t < engine->attribute_types.count; t++) {
-        const eng_attribute_type_t *type = &engine->attribute_types.data[t];
+    for (size_t t = 0; t < engine->attributes.types.count; t++) {
+        const eng_attribute_type_t *type = &engine->attributes.types.data[t];
         if (type->present && type->name != NULL && strcmp(type->name, name) == 0) {
             int32_t value = fallback;
             const void *data = NULL;
@@ -1133,9 +1099,9 @@ static int bb_physics_impulse(blk_t *b)
         return NMO_ENGINE_BR_OWNERERROR;
     }
     bool two_points = get_local_int(b, 0, 0) != 0, constant = get_local_int(b, 1, 0) != 0;
-    eng_vector_t position = get_in_vector(b, 0);
+    eng_vector_t position = get_in_vector(b, 0, 0.0f, 0.0f, 0.0f);
     nmo_object_id_t referential = nmo_engine_block_get_input_object(b, 1);
-    eng_vector_t direction = get_in_vector(b, 2);
+    eng_vector_t direction = get_in_vector(b, 2, 0.0f, 0.0f, 0.0f);
     nmo_object_id_t direction_ref = nmo_engine_block_get_input_object(b, 3);
     double impulse = get_in_float(b, 4, 10.0f);
     if (constant) {
@@ -1283,11 +1249,5 @@ static const nmo_engine_block_desc_t eng_physics_blocks[] = {
 
 nmo_status_t eng_register_physics(nmo_engine_t *engine)
 {
-    for (size_t i = 0; i < sizeof(eng_physics_blocks) / sizeof(eng_physics_blocks[0]); i++) {
-        nmo_status_t status = nmo_engine_register_block(engine, &eng_physics_blocks[i]);
-        if (status != NMO_OK) {
-            return status;
-        }
-    }
-    return NMO_OK;
+    return ENG_REGISTER_BLOCKS(engine, eng_physics_blocks);
 }

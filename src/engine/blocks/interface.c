@@ -1,5 +1,5 @@
 /**
- * @file engine_interface.c
+ * @file interface.c
  * @brief Ports of the font, text and push button building blocks.
  *
  * Each function does what the block's function in Interface.dll does. The
@@ -10,43 +10,10 @@
  * host says is under it, and 2D Picking asks the host's picker.
  */
 
-#include "engine_internal.h"
+#include "../engine_block_util.h"
 
 #include <stdlib.h>
 #include <string.h>
-
-typedef nmo_engine_block_t blk_t;
-
-#define IN_ACTIVE(b, i) nmo_engine_block_is_input_active((b), (i))
-#define IN_OFF(b, i) nmo_engine_block_activate_input((b), (i), false)
-#define OUT_ON(b, i) nmo_engine_block_activate_output((b), (i), true)
-
-static int32_t get_in_int(blk_t *b, int pos, int32_t fallback)
-{
-    int32_t value = fallback;
-    nmo_engine_block_get_input_value(b, pos, &value, sizeof(value));
-    return value;
-}
-
-static int32_t get_local_int(blk_t *b, int pos, int32_t fallback)
-{
-    int32_t value = fallback;
-    nmo_engine_block_get_local_value(b, pos, &value, sizeof(value));
-    return value;
-}
-
-static void set_local_int(blk_t *b, int pos, int32_t value)
-{
-    nmo_engine_block_set_local_value(b, pos, &value, sizeof(value));
-}
-
-/* The string an input reads, or NULL when it reads none. */
-static const char *input_string(blk_t *b, int pos)
-{
-    size_t size = 0;
-    const char *text = (const char *)nmo_engine_block_input_data(b, pos, &size);
-    return text != NULL && size > 0 && memchr(text, '\0', size) != NULL ? text : NULL;
-}
 
 /* ============================================================================
  * Fonts
@@ -54,23 +21,23 @@ static const char *input_string(blk_t *b, int pos)
 
 void eng_fonts_clear(nmo_engine_t *engine)
 {
-    for (size_t i = 0; i < engine->fonts.count; i++) {
-        free(engine->fonts.data[i].name);
+    for (size_t i = 0; i < engine->render.fonts.count; i++) {
+        free(engine->render.fonts.data[i].name);
     }
-    engine->fonts.count = 0;
+    engine->render.fonts.count = 0;
 }
 
 int32_t nmo_engine_font_count(const nmo_engine_t *engine)
 {
-    return engine != NULL ? (int32_t)engine->fonts.count : 0;
+    return engine != NULL ? (int32_t)engine->render.fonts.count : 0;
 }
 
 const char *nmo_engine_font_name(const nmo_engine_t *engine, int32_t font)
 {
-    if (engine == NULL || font <= 0 || (size_t)font > engine->fonts.count) {
+    if (engine == NULL || font <= 0 || (size_t)font > engine->render.fonts.count) {
         return NULL;
     }
-    return engine->fonts.data[font - 1].name;
+    return engine->render.fonts.data[font - 1].name;
 }
 
 /* CKFontManager::CreateTextureFont: a font of that name is replaced where it is. */
@@ -82,8 +49,8 @@ static int32_t font_create(nmo_engine_t *engine, const char *name, nmo_object_id
         return -1;
     }
     memcpy(copy, name, length + 1);
-    for (size_t i = 0; i < engine->fonts.count; i++) {
-        eng_font_t *font = &engine->fonts.data[i];
+    for (size_t i = 0; i < engine->render.fonts.count; i++) {
+        eng_font_t *font = &engine->render.fonts.data[i];
         if (strcmp(font->name, name) == 0) {
             free(font->name);
             font->name = copy;
@@ -92,25 +59,25 @@ static int32_t font_create(nmo_engine_t *engine, const char *name, nmo_object_id
         }
     }
     eng_font_t *font = NULL;
-    if (!ENG_VEC_PUSH(engine->fonts, font)) {
+    if (!ENG_VEC_PUSH(engine->render.fonts, font)) {
         free(copy);
         return -1;
     }
     font->name = copy;
     font->texture = texture;
-    return (int32_t)engine->fonts.count;
+    return (int32_t)engine->render.fonts.count;
 }
 
 /* CKFontManager::DeleteFont: the fonts after it move down one. */
 static void font_delete(nmo_engine_t *engine, int32_t index)
 {
-    if (index <= 0 || (size_t)index > engine->fonts.count) {
+    if (index <= 0 || (size_t)index > engine->render.fonts.count) {
         return;
     }
-    free(engine->fonts.data[index - 1].name);
-    memmove(&engine->fonts.data[index - 1], &engine->fonts.data[index],
-            (engine->fonts.count - (size_t)index) * sizeof(eng_font_t));
-    engine->fonts.count--;
+    free(engine->render.fonts.data[index - 1].name);
+    memmove(&engine->render.fonts.data[index - 1], &engine->render.fonts.data[index],
+            (engine->render.fonts.count - (size_t)index) * sizeof(eng_font_t));
+    engine->render.fonts.count--;
 }
 
 /* Create System Font: Success with the font, from a system font made into a texture. */
@@ -388,11 +355,5 @@ static const nmo_engine_block_desc_t eng_interface_blocks[] = {
 
 nmo_status_t eng_register_interface(nmo_engine_t *engine)
 {
-    for (size_t i = 0; i < sizeof(eng_interface_blocks) / sizeof(eng_interface_blocks[0]); i++) {
-        nmo_status_t status = nmo_engine_register_block(engine, &eng_interface_blocks[i]);
-        if (status != NMO_OK) {
-            return status;
-        }
-    }
-    return NMO_OK;
+    return ENG_REGISTER_BLOCKS(engine, eng_interface_blocks);
 }

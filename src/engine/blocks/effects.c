@@ -1,5 +1,5 @@
 /**
- * @file engine_effects.c
+ * @file effects.c
  * @brief Building blocks whose only effect is on what the engine does not simulate.
  *
  * Each block here takes its input, changes the scene, a material, a sound,
@@ -10,7 +10,7 @@
  * flow, as the block would.
  */
 
-#include "engine_internal.h"
+#include "../engine_block_util.h"
 
 static int bb_effect(nmo_engine_block_t *block)
 {
@@ -50,11 +50,5 @@ static const nmo_engine_block_desc_t eng_effect_blocks[] = {
 
 nmo_status_t eng_register_effects(nmo_engine_t *engine)
 {
-    for (size_t i = 0; i < sizeof(eng_effect_blocks) / sizeof(eng_effect_blocks[0]); i++) {
-        nmo_status_t status = nmo_engine_register_block(engine, &eng_effect_blocks[i]);
-        if (status != NMO_OK) {
-            return status;
-        }
-    }
-    return NMO_OK;
+    return ENG_REGISTER_BLOCKS(engine, eng_effect_blocks);
 }

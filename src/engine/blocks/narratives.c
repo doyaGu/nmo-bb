@@ -1,38 +1,119 @@
 /**
- * @file engine_narratives.c
+ * @file narratives.c
  * @brief Ports of the Narratives building blocks that start and stop scripts
  *        and objects, and create, load, copy and delete objects.
  *
  * Each function does what the block's function in Narratives.dll does (the
- * reference is the Ballanced source of the blocks). Activating a script
- * goes through nmo_engine_activate_script(), which puts its owner in the
- * behavior manager's list only when the owner is active in the scene; the
- * "Awake Object" setting activates an owner that is not.
+ * reference is the Ballanced source of the blocks, or the DLL where they
+ * differ). Activating a script goes through nmo_engine_activate_script(),
+ * which puts its owner in the behavior manager's list only when the owner is
+ * active in the scene; the "Awake Object" setting activates an owner that is
+ * not. TT Restore IC and TT Save IC (TT_Toolbox_RT.dll) are here with Restore
+ * IC.
  */
 
-#include "engine_internal.h"
+#include "../engine_block_util.h"
 
-#include "format/nmo_object.h"
 #include "object/builtin/nmo_2dentity_schemas.h"
-#include "object/builtin/nmo_3dentity_schemas.h"
+#include "object/builtin/nmo_character_schemas.h"
 #include "object/nmo_class_ids.h"
-#include "object/nmo_object_enum_defs.h"
-#include "object/nmo_ref.h"
 #include "type/nmo_object_guids.h"
-#include "type/nmo_param_guids.h"
 #include "type/nmo_type_guids.h"
 #include "type/nmo_type_query.h"
 
 #include <stdlib.h>
 #include <string.h>
 
-typedef nmo_engine_block_t blk_t;
+/* Sound Load's asynchronous load: the result it reports the frame after */
+typedef struct sound_load_state {
+    bool pending;
+    bool loaded;
+} sound_load_state_t;
 
-static int32_t get_in_int(blk_t *b, int pos, int32_t fallback)
+/*
+ * Sound Load (SoundLoader): the sound file into the target sound, which
+ * stops (CKWaveSound::SetSoundFileName, then SetFileStreaming): Out, or
+ * Failed when it is not a sound file. With "Use asynchonized loading" the
+ * load thread's result comes on a later frame; the engine has it the next.
+ */
+static int bb_sound_load(blk_t *b)
 {
-    int32_t value = fallback;
-    nmo_engine_block_get_input_value(b, pos, &value, sizeof(value));
-    return value;
+    eng_sound_t *sound = eng_sound(b->engine, nmo_engine_block_target(b));
+    if (sound == NULL) {
+        OUT_ON(b, 1);
+        return NMO_ENGINE_BR_PARAMETERERROR;
+    }
+    sound_load_state_t *state = (sound_load_state_t *)nmo_engine_block_state(b, sizeof(*state));
+    if (state == NULL) {
+        return NMO_ENGINE_BR_GENERICERROR;
+    }
+    int32_t async = 0;
+    nmo_engine_block_get_local_value(b, 2, &async, sizeof(async));
+    if (IN_ACTIVE(b, 0)) {
+        IN_OFF(b, 0);
+        size_t size = 0;
+        const char *name = (const char *)nmo_engine_block_input_data(b, 0, &size);
+        float length = name != NULL && size > 0 && memchr(name, '\0', size) != NULL
+                           ? eng_wave_length(b->engine, name)
+                           : -1.0f;
+        eng_sound_stop(sound, 0.0f);
+        if (length >= 0.0f) {
+            sound->length = length;
+        }
+        if (async == 0) {
+            OUT_ON(b, length >= 0.0f ? 0 : 1);
+            return NMO_ENGINE_BR_OK;
+        }
+        state->pending = true;
+        state->loaded = length >= 0.0f;
+        return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
+    }
+    if (nmo_engine_block_input_count(b) > 1 && IN_ACTIVE(b, 1)) {
+        state->pending = false; /* the thread stopped */
+        return NMO_ENGINE_BR_OK;
+    }
+    if (async != 0 && state->pending) {
+        state->pending = false;
+        OUT_ON(b, state->loaded ? 0 : 1);
+        return NMO_ENGINE_BR_OK;
+    }
+    return NMO_ENGINE_BR_ACTIVATENEXTFRAME;
+}
+
+/*
+ * Texture Load (TextureLoader): the image file into a slot of the target
+ * texture, which gets that many slots (CKBitmapData::LoadSlotImage); Error
+ * when the file is not there or the texture plays a movie.
+ */
+static int bb_texture_load(blk_t *b)
+{
+    eng_texture_t *texture = eng_texture(b->engine, nmo_engine_block_target(b));
+    if (texture == NULL) {
+        OUT_ON(b, 1);
+        return NMO_ENGINE_BR_PARAMETERERROR;
+    }
+    if (!IN_ACTIVE(b, 0)) {
+        return NMO_ENGINE_BR_OK;
+    }
+    IN_OFF(b, 0);
+    size_t size = 0;
+    const char *name = (const char *)nmo_engine_block_input_data(b, 0, &size);
+    int32_t slot = get_in_int(b, 1, 0);
+    bool loaded = name != NULL && size > 1 && memchr(name, '\0', size) != NULL && name[0] != '\0' &&
+                  slot >= 0 && !texture->movie && eng_media_file_exists(b->engine, name);
+    if (!loaded) {
+        OUT_ON(b, 1);
+        return NMO_ENGINE_BR_OK;
+    }
+    if (slot >= texture->slot_count) {
+        texture->slot_count = slot + 1;
+    }
+    if (nmo_engine_block_output_parameter_count(b) > 0) {
+        nmo_object_id_t id = texture->id;
+        nmo_engine_block_set_output_value(b, 0, &id, sizeof(id));
+    }
+    OUT_ON(b, 0);
+    return NMO_ENGINE_BR_OK;
 }
 
 /* Activate `script`, and with `awake` its owner when it is not active in the scene. */
@@ -190,14 +271,6 @@ static int bb_call_script(blk_t *b)
     return NMO_ENGINE_BR_OK;
 }
 
-/* The string an input reads, or NULL when it reads none. */
-static const char *input_string(blk_t *b, int pos)
-{
-    size_t size = 0;
-    const char *text = (const char *)nmo_engine_block_input_data(b, pos, &size);
-    return text != NULL && size > 0 && memchr(text, '\0', size) != NULL ? text : NULL;
-}
-
 /* A 3D or 2D entity without a parent (the master object Object Load takes without a name). */
 static bool is_root_entity(nmo_engine_t *engine, nmo_object_id_t id)
 {
@@ -213,12 +286,6 @@ static bool is_root_entity(nmo_engine_t *engine, nmo_object_id_t id)
     const nmo_2dentity_state_t *entity2d = (const nmo_2dentity_state_t *)
         nmo_type_query_object_get_ancestor_state_by_guid(engine->types, object, CKPGUID_2DENTITY);
     return entity2d != NULL && (!entity2d->has_parent || nmo_ref_runtime_id(&entity2d->parent) == 0);
-}
-
-static eng_param_t *block_output(blk_t *b, int pos)
-{
-    const eng_node_t *node = &b->engine->nodes.data[b->node];
-    return eng_node_param(b->engine, node->first_pout, node->pout_count, pos);
 }
 
 /* The Dynamic setting of Object Load, Object Copy and Object Create (local 0, TRUE by default) */
@@ -299,75 +366,6 @@ static int bb_object_load(blk_t *b)
     return NMO_ENGINE_BR_OK;
 }
 
-/* ============================================================================
- * Initial conditions (CKScene::SetObjectInitialValue, GetObjectInitialValue)
- * ============================================================================ */
-
-/* CKSaveObjectState into the level scene's initial value: what the engine models of the object */
-void eng_save_ic(nmo_engine_t *engine, nmo_object_id_t id)
-{
-    const eng_array_t *array = eng_find_array(engine, id);
-    float world[16];
-    bool has_matrix = nmo_engine_entity_world_matrix(engine, id, world);
-    if (array == NULL && !has_matrix) {
-        return;
-    }
-    int32_t index = eng_map_get(&engine->ic_map, id);
-    eng_ic_t *ic = NULL;
-    if (index >= 0) {
-        ic = &engine->ics.data[index];
-        if (ic->has_array) {
-            eng_array_release(&ic->array);
-        }
-    } else if (ENG_VEC_PUSH(engine->ics, ic)) {
-        if (!eng_map_put(&engine->ic_map, id, (int32_t)(engine->ics.count - 1u))) {
-            engine->ics.count--;
-            return;
-        }
-    } else {
-        return;
-    }
-    memset(ic, 0, sizeof(*ic));
-    ic->id = id;
-    ic->has_array = array != NULL && eng_array_clone(&ic->array, array);
-    ic->has_matrix = has_matrix;
-    if (has_matrix) {
-        memcpy(ic->world, world, sizeof(world));
-    }
-}
-
-/* CKReadObjectState of the object's initial value in the level scene, when it is in it and has one */
-static void restore_ic(nmo_engine_t *engine, nmo_object_id_t id)
-{
-    int32_t index = eng_in_scene(engine, id) ? eng_map_get(&engine->ic_map, id) : -1;
-    if (index < 0) {
-        return;
-    }
-    const eng_ic_t *ic = &engine->ics.data[index];
-    eng_array_t *array = ic->has_array ? eng_find_array(engine, id) : NULL;
-    eng_array_t copy;
-    memset(&copy, 0, sizeof(copy));
-    if (array != NULL && eng_array_clone(&copy, &ic->array)) {
-        eng_array_release(array);
-        copy.id = array->id;
-        *array = copy;
-    }
-    if (ic->has_matrix) {
-        nmo_engine_set_entity_world_matrix(engine, id, ic->world, true);
-    }
-}
-
-void eng_free_ics(nmo_engine_t *engine)
-{
-    for (size_t i = 0; i < engine->ics.count; i++) {
-        if (engine->ics.data[i].has_array) {
-            eng_array_release(&engine->ics.data[i].array);
-        }
-    }
-    free(engine->ics.data);
-    free(engine->ic_map.slots);
-}
-
 /* Restore IC: the target's initial condition in the scene, if it has one. */
 static int bb_restore_ic(blk_t *b)
 {
@@ -377,7 +375,7 @@ static int bb_restore_ic(blk_t *b)
     if (target == 0) {
         return NMO_ENGINE_BR_OWNERERROR;
     }
-    restore_ic(b->engine, target);
+    eng_restore_ic(b->engine, target);
     eng_emit(b->engine, NMO_ENGINE_EVENT_EFFECT, b->node, target, 0);
     return NMO_ENGINE_BR_OK;
 }
@@ -412,7 +410,7 @@ static void tt_ic_descendants(nmo_engine_t *engine, int32_t entity, bool save)
                 eng_save_ic(engine, id);
             }
         } else {
-            restore_ic(engine, id);
+            eng_restore_ic(engine, id);
         }
         tt_ic_descendants(engine, c, save);
     }
@@ -433,7 +431,7 @@ static int tt_ic(blk_t *b, bool save)
         return NMO_ENGINE_BR_OWNERERROR;
     }
     if (!save) {
-        restore_ic(engine, target);
+        eng_restore_ic(engine, target);
     } else if (eng_in_scene(engine, target)) {
         eng_save_ic(engine, target);
     }
@@ -565,11 +563,13 @@ static int bb_delete_dynamic_objects(blk_t *b)
 {
     nmo_engine_block_activate_input(b, 0, false);
     nmo_engine_block_activate_output(b, 0, true);
-    nmo_engine_block_engine(b)->delete_dynamic_objects = true;
+    nmo_engine_block_engine(b)->dynamic.delete_all = true;
     return NMO_ENGINE_BR_OK;
 }
 
 static const nmo_engine_block_desc_t eng_narratives_blocks[] = {
+    {NMO_GUID(0x02bc537c, 0x147c22e0), "Sound Load", bb_sound_load, NULL, NULL},
+    {NMO_GUID(0x00e85ab1, 0x312a731c), "Texture Load", bb_texture_load, NULL, NULL},
     {NMO_GUID(0x4c7e7bc3, 0x0b693155), "Activate Script", bb_activate_script, NULL, NULL},
     {NMO_GUID(0x14367c05, 0x635b24f9), "Deactivate Script", bb_deactivate_script, NULL, NULL},
     {NMO_GUID(0x706c5a40, 0x5bb31a0b), "Execute Script", bb_execute_script, NULL, NULL},
@@ -589,11 +589,5 @@ static const nmo_engine_block_desc_t eng_narratives_blocks[] = {
 
 nmo_status_t eng_register_narratives(nmo_engine_t *engine)
 {
-    for (size_t i = 0; i < sizeof(eng_narratives_blocks) / sizeof(eng_narratives_blocks[0]); i++) {
-        nmo_status_t status = nmo_engine_register_block(engine, &eng_narratives_blocks[i]);
-        if (status != NMO_OK) {
-            return status;
-        }
-    }
-    return NMO_OK;
+    return ENG_REGISTER_BLOCKS(engine, eng_narratives_blocks);
 }
