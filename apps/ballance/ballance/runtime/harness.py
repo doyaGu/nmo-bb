@@ -32,8 +32,9 @@ import tempfile
 from pathlib import Path
 
 from ..core.nmo import Nmo
+from ..core.nmo_native import LIBNMO_ROOT
 
-DATA_DIR = Path(__file__).resolve().parents[4] / 'data'  # libnmo's BB and type tables
+DATA_DIR = LIBNMO_ROOT / 'data'  # libnmo's BB and type tables
 
 STRING, INTEGER, BOOLEAN = '6BD010E2-115617EA', '5A5716FD-44E276D7', '1AD52A8E-5E741920'
 SCRIPT, BEOBJECT, ARRAY = '7EA4176D-1B405D30', '71D80779-402F42F3', '024D52F1-678223B2'

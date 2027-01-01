@@ -47,10 +47,10 @@ if [[ -z $profile ]]; then
     # Use a fresh profile directory per run so old counters and search files
     # cannot affect a retrain. %m merges counters from repeated CLI launches.
     work=$(mktemp -d "$train/training.XXXXXXXX")
-    # Use the newly built shared library and the matching source data even
+    # Use the newly built shared library and the data of the same build even
     # when there is another nmo installed in the caller's environment.
     unset NMO_LIBRARY
-    export NMO_DATA_DIR="$src/data"
+    export NMO_DATA_DIR="$train/data"
     for level in 3 6; do
         workers=1
         if (( level == 6 )); then workers=4; fi

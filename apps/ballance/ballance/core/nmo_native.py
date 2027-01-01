@@ -521,6 +521,12 @@ def _library_names() -> list[str]:
     return ['libnmo.so', 'libnmo.so.3']
 
 
+# libnmo's sources, for its data tables: LIBNMO_ROOT, else the checkout beside this repository
+LIBNMO_ROOT = Path(
+    os.environ.get('LIBNMO_ROOT') or Path(__file__).resolve().parents[5] / 'libnmo'
+)
+
+
 def discover_data_dir() -> Path | None:
     """Locate libnmo's Virtools metadata catalog directory (`data/`)."""
     env = os.environ.get('NMO_DATA_DIR')
@@ -528,7 +534,7 @@ def discover_data_dir() -> Path | None:
         p = Path(env)
         if p.is_dir():
             return p
-    repo_data = Path(__file__).resolve().parents[4] / 'data'
+    repo_data = LIBNMO_ROOT / 'data'
     if (repo_data / 'virtools_building_blocks.json').is_file():
         return repo_data
     return None
@@ -557,7 +563,7 @@ def discover_library(executable: str | None = None) -> Path | None:
             # Do not attach an unrelated system library to a synthetic/mock CLI path.
             return None
 
-    bundled_dir = Path(__file__).resolve().parents[4] / 'bindings' / 'python' / 'nmo'
+    bundled_dir = LIBNMO_ROOT / 'bindings' / 'python' / 'nmo'
     for name in names:
         cand = bundled_dir / name
         if cand.is_file():
