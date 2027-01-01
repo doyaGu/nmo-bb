@@ -123,6 +123,9 @@ if(NMO_ENABLE_CHECKPOINTS AND TARGET nmo_physics_ivp)
     target_link_libraries(test_bb_addons PRIVATE nmo_physics_ivp)
 endif()
 
+# The header alone: it compiles the motion itself
+add_unit_test(test_tt_extra_motion)
+
 add_unit_test(test_engine_static_terratools)
 target_link_libraries(test_engine_static_terratools PRIVATE nmo_bb_terratools nmo_engine)
 
