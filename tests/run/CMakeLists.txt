@@ -51,3 +51,12 @@ if(NMO_ENABLE_CHECKPOINTS AND TARGET nmo_physics_ivp)
         target_compile_definitions(test_cli_behavior_run PRIVATE NMO_TEST_WORLD_TRANSFER=1)
     endif()
 endif()
+
+# libnmo's test of edit scripts, with this project's nmo: it also runs the
+# documents the scripts wrote, which libnmo's own nmo cannot
+add_executable(test_cli_script_run "${NMO_CORE_SOURCE_DIR}/tests/integration/test_cli_script_run.c")
+target_link_libraries(test_cli_script_run PRIVATE nmo test_framework yyjson)
+add_dependencies(test_cli_script_run nmo_cli)
+target_compile_definitions(test_cli_script_run PRIVATE NMO_CLI_PATH="$<TARGET_FILE:nmo_cli>")
+add_test(NAME test_cli_script_run COMMAND test_cli_script_run)
+set_tests_properties(test_cli_script_run PROPERTIES SKIP_RETURN_CODE 77)

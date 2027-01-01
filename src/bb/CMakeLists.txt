@@ -180,7 +180,7 @@ if(NMO_BUILD_SHARED)
     list(APPEND _nmo_bb_targets nmo_bb)
 endif()
 string(STRIP "${NMO_BB_PC_LIBS}" NMO_BB_PC_LIBS)
-install(TARGETS ${_nmo_bb_targets} EXPORT libnmoTargets
+install(TARGETS ${_nmo_bb_targets} EXPORT libnmo-bbTargets
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}

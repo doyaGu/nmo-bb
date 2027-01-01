@@ -1,0 +1,2 @@
+# The checkpoint manifest hashes the inventory's exact bytes.
+apps/ballance/tests/fixtures/checkpoint/nodes.csv text eol=lf

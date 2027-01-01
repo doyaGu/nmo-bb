@@ -1,0 +1,2 @@
+add_executable(behavior_engine_example behavior_engine_example.c)
+target_link_libraries(behavior_engine_example PRIVATE nmo_engine nmo_bb_virtools)

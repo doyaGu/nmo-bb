@@ -216,3 +216,14 @@ if(Python3_Interpreter_FOUND AND
                     --arithmetic ${scalar_arithmetic} --group ${group})
     endforeach()
 endif()
+
+# NeMoFlow middleware tests (optional)
+if(TARGET nmo::flow)
+    add_unit_test(test_flow)
+    target_link_libraries(test_flow PRIVATE nmo::flow)
+    if(TARGET nmo::bb_virtools)
+        target_link_libraries(test_flow PRIVATE nmo::bb_virtools)
+    endif()
+    target_compile_definitions(test_flow PRIVATE
+        NMO_FLOW_LIBRARY_DIR="${NMO_NEMOFLOW_SOURCE_DIR}/library")
+endif()
