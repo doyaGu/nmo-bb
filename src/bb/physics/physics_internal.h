@@ -93,7 +93,7 @@ static inline bool bb_physics_has_surface(const nmo_engine_t *engine, const char
 /* The world matrix of a live entity */
 static inline bool bb_physics_world_of(const nmo_engine_t *engine, nmo_object_id_t id, nmo_matrix_t *out)
 {
-    return id != 0 && nmo_engine_entity_world_matrix(engine, id, &out->m[0][0]);
+    return id != 0 && nmo_engine_entity_world_matrix(engine, id, (float *)out);
 }
 
 static inline nmo_vector_t bb_physics_row(const nmo_matrix_t *m, int row)
