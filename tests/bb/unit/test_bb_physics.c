@@ -1,6 +1,6 @@
 #include "bb_fixture.h"
 #include "engine/engine_internal.h"
-#include "engine/motion/physics/physics_internal.h"
+#include "bb/physics/physics_internal.h"
 
 #include "object/builtin/nmo_3dentity_schemas.h"
 #include "object/builtin/nmo_mesh_schemas.h"
@@ -1106,8 +1106,8 @@ TEST(engine_physics, physicalize_reports_failed_creation_and_leaves_out_active)
         ASSERT_TRUE(nmo_engine_io_is_active(f.engine, output));
         ASSERT_EQ(rejection == 1, recorder.objects);
         ASSERT_EQ(recorder.objects, recorder.destroyed);
-        const nmo_array_t *objects = &eng_physics_of(f.engine)->objects;
-        if (rejection == 1) ASSERT_NULL(NMO_ARRAY_DATA(eng_physics_object_t, objects)[0].handle);
+        const nmo_array_t *objects = &bb_physics_of(f.engine)->objects;
+        if (rejection == 1) ASSERT_NULL(NMO_ARRAY_DATA(bb_physics_object_t, objects)[0].handle);
         ASSERT_FALSE(nmo_engine_physics_object(f.engine, target, NULL));
         fixture_end(&f);
     }

@@ -8,7 +8,7 @@
 #include "engine/objects/texture/texture.h"
 #include "engine/nmo_engine_render.h"
 #if defined(NMO_HAS_CHECKPOINTS) && defined(NMO_HAS_PHYSICS_IVP)
-#include "engine/nmo_physics_ivp.h"
+#include "bb/nmo_physics_ivp.h"
 #endif
 #include "object/builtin/nmo_mesh_schemas.h"
 #include "object/builtin/nmo_3dentity_schemas.h"

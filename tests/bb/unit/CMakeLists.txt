@@ -151,6 +151,12 @@ if(NMO_COW_ENABLED)
     target_link_libraries(test_bb_physics_surfaces PRIVATE ${NMO_TEST_BB_PACKS} nmo_engine nmo_edit)
 endif()
 
+if(TARGET nmo_physics_ivp AND NMO_ENABLE_CHECKPOINTS AND NMO_IVP_HANDLE_WORLD AND NOT EMSCRIPTEN)
+    add_unit_test(test_physics_ivp_world)
+    target_link_libraries(test_physics_ivp_world PRIVATE nmo_physics_ivp ivp)
+    target_compile_definitions(test_physics_ivp_world PRIVATE NMO_IVP_HANDLE_WORLD=1)
+endif()
+
 if(TARGET nmo_physics_ivp)
     add_unit_test(test_physics_ivp)
     target_link_libraries(test_physics_ivp PRIVATE nmo_physics_ivp ${NMO_TEST_BB_PACKS} nmo_engine nmo_edit)
@@ -164,8 +170,8 @@ if(TARGET nmo_physics_ivp)
         target_compile_definitions(test_physics_ivp_order PRIVATE
             $<$<BOOL:${NMO_IVP_QBVH}>:NMO_IVP_QBVH=1>)
         target_sources(test_physics_ivp_order PRIVATE
-            "${NMO_ENGINE_SOURCE_DIR}/src/physics_ivp/checkpoint.c"
-            "${NMO_ENGINE_SOURCE_DIR}/src/physics_ivp/geometry_cache.c")
+            "${PROJECT_SOURCE_DIR}/src/physics_ivp/checkpoint.c"
+            "${PROJECT_SOURCE_DIR}/src/physics_ivp/geometry_cache.c")
     endif()
     if(NMO_IVP_HAS_PHANTOM_ROLLBACK)
         target_compile_definitions(test_physics_ivp_order PRIVATE NMO_IVP_HAS_PHANTOM_ROLLBACK=1)
@@ -176,8 +182,8 @@ if(TARGET nmo_physics_ivp)
             target_compile_definitions(test_physics_ivp_buoyancy_fallback PRIVATE
                 $<$<BOOL:${NMO_IVP_QBVH}>:NMO_IVP_QBVH=1>)
             target_sources(test_physics_ivp_buoyancy_fallback PRIVATE
-                "${NMO_ENGINE_SOURCE_DIR}/src/physics_ivp/checkpoint.c"
-                "${NMO_ENGINE_SOURCE_DIR}/src/physics_ivp/geometry_cache.c")
+                "${PROJECT_SOURCE_DIR}/src/physics_ivp/checkpoint.c"
+                "${PROJECT_SOURCE_DIR}/src/physics_ivp/geometry_cache.c")
         endif()
         target_compile_definitions(test_physics_ivp_buoyancy_fallback PRIVATE
             NMO_SOURCE_DIR="${PROJECT_SOURCE_DIR}"

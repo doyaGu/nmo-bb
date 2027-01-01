@@ -6,7 +6,7 @@
 #include "engine/io/audio/audio_internal.h"
 #endif
 
-#include "engine/nmo_physics_ivp.h"
+#include "bb/nmo_physics_ivp.h"
 #include "object/builtin/nmo_3dentity_schemas.h"
 #include "object/builtin/nmo_mesh_schemas.h"
 #include "object/builtin/nmo_group_schemas.h"
@@ -679,8 +679,8 @@ TEST(physics_ivp, checkpoint_reentry_is_rejected_during_out_of_step_host_callbac
     float matrix[16];
     ASSERT_TRUE(nmo_engine_entity_world_matrix(f.engine, f.owner_id, matrix));
     matrix[12] = 3.0f;
-    f.engine->host_world_write_observer =
-        (eng_host_world_write_observer_t){check_matrix_write_boundary, &host};
+    f.engine->pose_observer =
+        (nmo_engine_pose_observer_t){check_matrix_write_boundary, &host};
     host.attempted = NMO_OK;
     ASSERT_EQ(NMO_OK, nmo_engine_set_entity_world_matrix(f.engine, f.owner_id, matrix, false));
     ASSERT_EQ(NMO_ERR_INVALID_STATE, host.attempted);

@@ -3,7 +3,7 @@
 #include "../block_util.h"
 #include "bb/nmo_bb_physics.h"
 #include "engine/sdk/nmo_engine_manager_sdk.h"
-#include "engine/sdk/nmo_engine_physics_blocks.h"
+#include "manager.h"
 #include "engine/nmo_engine_render.h"
 #include "object/nmo_class_ids.h"
 #include "type/nmo_object_guids.h"

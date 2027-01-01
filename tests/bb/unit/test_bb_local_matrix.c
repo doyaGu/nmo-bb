@@ -174,8 +174,8 @@ TEST(engine_matrix, block_writes_do_not_notify_the_external_write_observer)
         commit(&g);
 
         unsigned writes = 0;
-        g.f.engine->host_world_write_observer =
-            (eng_host_world_write_observer_t){count_external_matrix_writes, &writes};
+        g.f.engine->pose_observer =
+            (nmo_engine_pose_observer_t){count_external_matrix_writes, &writes};
         ASSERT_EQ(NMO_OK, nmo_engine_step(g.f.engine, 0));
         ASSERT_EQ(1u, runs(&g.f, g.out));
         ASSERT_EQ(0u, writes);

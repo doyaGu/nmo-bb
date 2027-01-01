@@ -60,6 +60,19 @@ jobs:
           ctest --test-dir "$RUNNER_TEMP/checkpoints" -C Release --output-on-failure --no-tests=error \
             -R '^(test_physics_ivp|test_physics_ivp_order)$'
 
+      - name: Test the libivp image contract under ASan
+        if: runner.os == 'Linux'
+        run: |
+          cmake -S libivp -B "$RUNNER_TEMP/ivp-asan" -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+            -DIVP_BUILD_TESTS=ON -DIVP_ENABLE_CHECKPOINTS=ON -DIVP_ENABLE_ASAN=ON
+          cmake --build "$RUNNER_TEMP/ivp-asan" --parallel 4 --target test_memory_region test_checkpoint
+          ctest --test-dir "$RUNNER_TEMP/ivp-asan" --output-on-failure --no-tests=error \
+            -R '^(test_memory_region|test_checkpoint)$'
+
+      - name: Verify that embedding keeps the parent's libivp options
+        if: runner.os == 'Linux'
+        run: python3 tools/verify_ivp_embedding.py --work-dir "$RUNNER_TEMP/embedding" -- $NMO_SOURCES
+
   # Performance tests assert on wall-clock ratios and are not meaningful on
   # shared runners. The allocator test deliberately requests SIZE_MAX bytes
   # and expects NULL, which ASan must be told to allow. Checkpoints are on

@@ -15,11 +15,16 @@ set(NMO_BB_SOURCE_DIR "${PROJECT_SOURCE_DIR}" CACHE INTERNAL "The block packs' s
 option(NMO_BUILD_TESTS "Build unit tests" ON)
 option(NMO_BUILD_EXAMPLES "Build examples" OFF)
 
+set(NMO_IVP_SOURCE_DIR "" CACHE PATH "libivp source tree: builds the libivp physics provider (nmo_physics_ivp)")
+
 include(cmake/NmoEngine.cmake)
 include(GNUInstallDirs)
 find_package(Threads REQUIRED)
 
 add_subdirectory(src/bb)
+if(NMO_IVP_SOURCE_DIR)
+    add_subdirectory(src/physics_ivp)
+endif()
 
 # Headers and the CMake package: find_package(nmo-bb) provides nmo::bb_<pack>
 install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR} FILES_MATCHING PATTERN "*.h")

@@ -26,12 +26,13 @@ When an in-memory build volume is mounted and writable (for example `/Volumes/Ra
 
 - The engine comes from `NMO_ENGINE_SOURCE`, `../nmo-engine` or a download, and brings libnmo with it.
 - When a change needs a newer engine, commit the engine first, then move `NMO_ENGINE_REVISION` in the same commit as the change.
+- The packs and `src/physics_ivp` use only the engine's public headers. What they lack is added to the engine's `include/engine/sdk/`, in terms any pack can use.
 - A pack includes neither another pack's files nor its public header.
 - Packs only: a program that runs documents belongs in nmo-cli, nmo-player or a project of its own.
 
 ## Runtime Checkpoints and Simulation Pool
 
-Apply these rules to cross-frame state in the engine, building blocks, IVP adapter and host, and to page tracking, pool scheduling and Ballance control. Preserve the [controlled-run protocol](https://github.com/doyaGu/libnmo/blob/main/docs/cli-reference.md#controlled-runs). Before switching the default solver backend, check the [platform and end-to-end gates](https://github.com/doyaGu/nmo-engine/blob/main/docs/checkpoint-gates.md).
+Apply these rules to cross-frame state in the engine, building blocks, libivp provider and host, and to page tracking, pool scheduling and Ballance control. Preserve the [controlled-run protocol](https://github.com/doyaGu/libnmo/blob/main/docs/cli-reference.md#controlled-runs). Before switching the default solver backend, check the [platform and end-to-end gates](https://github.com/doyaGu/nmo-engine/blob/main/docs/checkpoint-gates.md).
 
 - Give each new mutable field that can affect a later frame a rollback owner. Use the libnmo engine region, libivp's native `ivp_memory_region_t`, or explicitly captured host state. Cover queue order, object IDs, RNG, steering, early stops and branch-local file effects. Pin shared immutable resources for as long as a world or snapshot can read them. Test a branch that changes the field, then restore and observe its effect on a later frame.
 - Capture and restore on the world's owning thread after frame callbacks finish. Validate the world, region ID, root and image watermark and prepare all buffers before writing live state. A rejected image must leave the original bytes, watermark and subsequent trajectory unchanged. To move work between workers, replay the recorded inputs against the receiving world's own root or verified ancestor. Raw images contain world-local pointers.

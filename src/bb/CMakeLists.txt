@@ -4,7 +4,8 @@
 # nmo_bb_<pack>_register().
 #
 #   nmo_bb_virtools    the stock building block DLLs (bb/nmo_bb_virtools.h)
-#   nmo_bb_physics     Physics_RT (bb/nmo_bb_physics.h)
+#   nmo_bb_physics     Physics_RT and its manager (bb/nmo_bb_physics.h); a provider
+#                      simulates, such as nmo_physics_ivp (src/physics_ivp)
 #   nmo_bb_terratools  the TT_* DLLs and the Terratools managers (bb/nmo_bb_terratools.h)
 
 set(NMO_BB_VIRTOOLS_SOURCES
@@ -95,6 +96,9 @@ set(NMO_BB_VIRTOOLS_SOURCES
 )
 set(NMO_BB_PHYSICS_SOURCES
     physics/blocks.c
+    physics/manager.c
+    physics/calls.c
+    physics/collisions.c
 )
 set(NMO_BB_TERRATOOLS_SOURCES
     terratools/terratools.c

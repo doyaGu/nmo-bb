@@ -1,5 +1,5 @@
 #include "bb_fixture.h"
-#include "engine/sdk/nmo_engine_physics_blocks.h"
+#include "bb/physics/manager.h"
 #include "engine/sdk/nmo_engine_manager_sdk.h"
 #include "fixtures/physics_provider_legacy.h"
 #include "fixtures/physics_provider_plugin.h"
@@ -7,7 +7,7 @@
 #ifdef NMO_COW_ENABLED
 #include "engine/nmo_engine_checkpoint_provider.h"
 #include "engine/engine_internal.h"
-#include "engine/motion/physics/physics_internal.h"
+#include "bb/physics/physics_internal.h"
 #endif
 
 #include "type/nmo_type_guids.h"

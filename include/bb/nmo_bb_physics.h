@@ -3,7 +3,7 @@
 #ifndef NMO_BB_PHYSICS_H
 #define NMO_BB_PHYSICS_H
 
-#include "engine/nmo_engine_physics.h"
+#include "bb/nmo_physics.h"
 
 #define NMO_BB_PHYSICS_PUBLIC_HEADER_KIND NMO_PUBLIC_HEADER_KIND_SINGLE_TIER
 #define NMO_BB_PHYSICS_API_TIER NMO_API_TIER_ADVANCED_C
