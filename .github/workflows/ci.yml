@@ -1,7 +1,6 @@
 name: CI
 
-# Every run builds, tests and packages each release platform and keeps the
-# packages as artifacts. A tag vX.Y.Z also publishes them as a GitHub release.
+# Releases are nmo-cli's: its packages hold libnmo, the engine, the packs and nmo.
 on:
   push:
     branches: [main]
@@ -16,7 +15,6 @@ permissions:
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 
 jobs:
   checkpoints:
@@ -41,9 +39,6 @@ jobs:
           ref: 2c6e27deae205aeca4566b34b75702700147c17e
           path: libivp
           submodules: recursive
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.x'
       - name: Install Ninja (Ubuntu)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y ninja-build
@@ -58,18 +53,12 @@ jobs:
           cmake -S . -B "$RUNNER_TEMP/checkpoints" $NMO_SOURCES -G Ninja -DCMAKE_BUILD_TYPE=Release
           -DNMO_ENABLE_CHECKPOINTS=ON -DNMO_IVP_SOURCE_DIR="$GITHUB_WORKSPACE/libivp"
           -DNMO_ENGINE_GUARD_DOCUMENTS=ON
-          -DNMO_USE_ISOCLINE=OFF
-      - name: Build and run region, short rollback and pool lifecycle tests
+      - name: Build and run the physics tests
         run: |
           cmake --build "$RUNNER_TEMP/checkpoints" --config Release --parallel 4 --target \
-            test_physics_ivp test_physics_ivp_order test_run_host test_run_pool_local test_run_scheduler test_cli_behavior_run
+            test_physics_ivp test_physics_ivp_order
           ctest --test-dir "$RUNNER_TEMP/checkpoints" -C Release --output-on-failure --no-tests=error \
-            -R '^(test_physics_ivp|test_physics_ivp_order|test_run_host|test_run_pool_local|test_run_scheduler|test_cli_behavior_run)$'
-
-      - name: Test checkpoint verification and native process counters
-        run: |
-          python -m unittest discover -s apps/ballance/tests -p test_checkpoint.py
-          python -m unittest discover -s apps/ballance/tests -p test_sim_pool.py
+            -R '^(test_physics_ivp|test_physics_ivp_order)$'
 
   # Performance tests assert on wall-clock ratios and are not meaningful on
   # shared runners. The allocator test deliberately requests SIZE_MAX bytes
@@ -127,7 +116,7 @@ jobs:
           UBSAN_OPTIONS: print_stacktrace=1
         run: >-
           ctest --test-dir build-checkpoints-no-ivp --output-on-failure --parallel 4
-          -R "test_run_|checkpoint|morph|scalar|test_bb"
+          -R "checkpoint|morph|scalar|test_bb"
 
   # Every automatic variable starts as 0xAA bytes, so a struct that is used
   # without being cleared fails the same way on every platform instead of
@@ -225,104 +214,8 @@ jobs:
           MSAN_OPTIONS: print_stats=0:halt_on_error=1:exitcode=86
         run: ctest --test-dir build --output-on-failure --parallel 4 --label-exclude performance
 
-  # The window (NMO_VIEWER) and the desktop player need SDL3, which the release
-  # builds do not have; the engine's own CI tests its renderers.
-  viewer:
-    name: viewer-${{ matrix.platform }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: linux
-            os: ubuntu-24.04
-          - platform: macos
-            os: macos-latest
-          - platform: windows-msvc
-            os: windows-latest
-            msvc: true
-          - platform: windows-mingw
-            os: windows-latest
-            mingw: true
-    env:
-      SDL3_VERSION: 3.4.18
-
-    defaults:
-      run:
-        shell: ${{ matrix.mingw && 'msys2 {0}' || 'bash' }}
-
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          submodules: recursive
-
-      - name: Get the engine and libnmo
-        uses: ./.github/actions/engine
-
-      # Ubuntu has no SDL3 package: built from its release, without X11 or
-      # Wayland (the job opens no window, and X11 brings a dozen packages).
-      - name: Install SDL3 (Ubuntu)
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build libgl-dev
-          curl -fsSL --retry 3 -o sdl.tar.gz \
-            "https://github.com/libsdl-org/SDL/releases/download/release-$SDL3_VERSION/SDL3-$SDL3_VERSION.tar.gz"
-          tar -xzf sdl.tar.gz
-          cmake -S "SDL3-$SDL3_VERSION" -B sdl-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF -DSDL_X11=OFF -DSDL_WAYLAND=OFF -DSDL_UNIX_CONSOLE_BUILD=ON
-          cmake --build sdl-build
-          sudo cmake --install sdl-build
-          sudo ldconfig
-
-      - name: Install SDL3 (macOS)
-        if: runner.os == 'macOS'
-        run: brew install ninja sdl3
-
-      - name: Set up MSYS2 with SDL3 (MinGW)
-        if: matrix.mingw
-        uses: msys2/setup-msys2@v2
-        with:
-          msystem: UCRT64
-          update: true
-          install: >-
-            mingw-w64-ucrt-x86_64-gcc
-            mingw-w64-ucrt-x86_64-cmake
-            mingw-w64-ucrt-x86_64-ninja
-            mingw-w64-ucrt-x86_64-sdl3
-
-      - name: Set up MSVC
-        if: matrix.msvc
-        uses: ./.github/actions/setup-msvc
-
-      # SDL's development release for Visual C++: headers, import library,
-      # DLL and CMake package. The DLL's folder goes on PATH for the tests.
-      - name: Install SDL3 (MSVC)
-        if: matrix.msvc
-        run: |
-          curl -fsSL --retry 3 -o sdl.zip \
-            "https://github.com/libsdl-org/SDL/releases/download/release-$SDL3_VERSION/SDL3-devel-$SDL3_VERSION-VC.zip"
-          cmake -E tar xf sdl.zip
-          echo "SDL3_DIR=$(cygpath -m "$PWD/SDL3-$SDL3_VERSION/cmake")" >> "$GITHUB_ENV"
-          cygpath -w "$PWD/SDL3-$SDL3_VERSION/lib/x64" >> "$GITHUB_PATH"
-
-      - name: Configure
-        run: cmake -S . -B build $NMO_SOURCES -G Ninja -DCMAKE_BUILD_TYPE=Release -DNMO_VIEWER=ON -DNMO_PLAYER=ON
-
-      - name: Build
-        run: cmake --build build --parallel --target nmo_cli nmo_player test_cli_behavior_run
-
-      - name: Test
-        run: ctest --test-dir build --output-on-failure --no-tests=error -R '^test_cli_behavior_run$'
-
-  # The web player (apps/web): libnmo compiled to WebAssembly (Emscripten),
-  # with the engine, the software renderer, the GL3 backend's WebGL 2 dialect,
-  # and libivp (doyaGu/libivp, a public sibling project) for a rolling ball
-  # rather than a menus-only stub. Its unit test (test_render_gl3) needs a
-  # browser's canvas, which Node.js (ctest's emulator here) has none of, so
-  # it is left to a real browser and excluded from this job's filter;
-  # everything else the web build has in common with a native one (the core,
-  # the engine) still runs under Node.
+  # The packs compiled to WebAssembly (Emscripten), with libivp, under Node.
+  # nmo-player's CI builds the web player on them.
   web:
     name: web
     runs-on: ubuntu-latest
@@ -348,53 +241,14 @@ jobs:
 
       - name: Configure
         run: |
-          emcmake cmake -S . -B build $NMO_SOURCES -G Ninja -DCMAKE_BUILD_TYPE=Release -DNMO_BUILD_TOOLS=OFF \
+          emcmake cmake -S . -B build $NMO_SOURCES -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DNMO_IVP_SOURCE_DIR="$PWD/libivp"
 
       - name: Build
         run: cmake --build build --parallel -- -k 0
 
       - name: Test
-        run: |
-          node --test apps/web/tests/midi.test.mjs
-          ctest --test-dir build --output-on-failure -E "render_gl3"
-
-      - name: Upload the web player
-        uses: actions/upload-artifact@v4
-        with:
-          name: nmo-web-player
-          # The page and every module it loads (apps/web/CMakeLists.txt's NMO_PLAYER_PAGE_FILES),
-          # and the player itself
-          path: |
-            build/apps/web/*.html
-            build/apps/web/*.mjs
-            build/apps/web/*.css
-            build/apps/web/*.json
-            build/apps/web/nmo-player.wasm
-            build/apps/web/nmo-player.data
-
-      # Published by the deploy-pages job below, main only.
-      - uses: actions/upload-pages-artifact@v3
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        with:
-          path: build/apps/web
-
-  # The web job's artifact, to GitHub Pages: every push to main republishes
-  # the page at its own URL, so no asset path or version needs to be named.
-  deploy-pages:
-    name: deploy-pages
-    needs: [web]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - id: deployment
-        uses: actions/deploy-pages@v4
+        run: ctest --test-dir build --output-on-failure
 
   # The other way to build: against installed packages, which its users
   # and distributions do. Static and shared.
@@ -423,9 +277,9 @@ jobs:
       - name: Build and install each project on the one before
         run: |
           prefix="$RUNNER_TEMP/prefix"
-          for source in libnmo libnmo-engine .; do
+          for source in libnmo nmo-engine .; do
             cmake -S "$source" -B "$RUNNER_TEMP/build/$(basename "$source")" -G Ninja -DCMAKE_BUILD_TYPE=Release \
-              -DNMO_BUILD_SHARED=${{ matrix.shared }} -DNMO_BUILD_TESTS=OFF -DNMO_BUILD_TOOLS=OFF \
+              -DNMO_BUILD_SHARED=${{ matrix.shared }} -DNMO_BUILD_TESTS=OFF \
               -DNMO_USE_INSTALLED=ON -DCMAKE_PREFIX_PATH="$prefix"
             cmake --build "$RUNNER_TEMP/build/$(basename "$source")" --parallel
             cmake --install "$RUNNER_TEMP/build/$(basename "$source")" --prefix "$prefix"
@@ -437,128 +291,3 @@ jobs:
             -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/prefix"
           cmake --build "$RUNNER_TEMP/consumer"
           ctest --test-dir "$RUNNER_TEMP/consumer" --output-on-failure --no-tests=error
-
-  # Release builds: the whole of libnmo, the engine and the packs, with the
-  # program nmo that runs documents. libnmo's package_release.py runs the test
-  # suite, installs the package, checks it from the outside and archives it.
-  package:
-    name: ${{ matrix.platform }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # The oldest supported runner, so the binaries need the oldest glibc.
-          - platform: linux-x64
-            os: ubuntu-22.04
-          - platform: macos-universal
-            os: macos-latest
-            cmake_args: -DCMAKE_OSX_ARCHITECTURES=arm64;x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
-          - platform: windows-msvc-x64
-            os: windows-latest
-            msvc: true
-          # Statically linked runtime: nmo.exe runs without MSYS2 DLLs.
-          - platform: windows-mingw-x64
-            os: windows-latest
-            mingw: true
-            cmake_args: -DNMO_MINGW_STATIC_RUNTIME=ON
-            package_args: --forbid-import libwinpthread
-
-    defaults:
-      run:
-        shell: ${{ matrix.mingw && 'msys2 {0}' || 'bash' }}
-
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          submodules: recursive
-
-      - name: Get the engine and libnmo
-        uses: ./.github/actions/engine
-
-      - uses: actions/setup-python@v7
-        if: ${{ !matrix.mingw }}
-        with:
-          python-version: '3.x'
-
-      - name: Install Ninja (Ubuntu)
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ninja-build
-
-      - name: Install Ninja (macOS)
-        if: runner.os == 'macOS'
-        run: brew install ninja
-
-      - name: Set up MSYS2 (MinGW)
-        if: matrix.mingw
-        uses: msys2/setup-msys2@v2
-        with:
-          msystem: UCRT64
-          update: true
-          install: >-
-            mingw-w64-ucrt-x86_64-gcc
-            mingw-w64-ucrt-x86_64-cmake
-            mingw-w64-ucrt-x86_64-ninja
-            mingw-w64-ucrt-x86_64-python
-
-      # Ninja everywhere: the MSVC job gets its toolchain from vcvars64.bat, so
-      # no Visual Studio generator version needs to be pinned.
-      - name: Set up MSVC
-        if: matrix.msvc
-        uses: ./.github/actions/setup-msvc
-
-      - name: Build, test and package
-        env:
-          CMAKE_ARGS: ${{ matrix.cmake_args }}
-          PACKAGE_ARGS: ${{ matrix.package_args }}
-        run: |
-          python libnmo/tools/scripts/package_release.py --source-dir . --name libnmo-bb \
-            --platform ${{ matrix.platform }} \
-            $PACKAGE_ARGS -- -DNMO_TEST_SOURCE_CHECKS=OFF $NMO_SOURCES $CMAKE_ARGS
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: libnmo-bb-${{ matrix.platform }}
-          path: |
-            dist/*.zip
-            dist/*.tar.gz
-            dist/*.sha256
-          if-no-files-found: error
-
-  publish:
-    name: publish-release
-    needs: [sanitizers, package]
-    if: github.ref_type == 'tag'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Check version
-        id: version
-        run: |
-          version=$(awk '/^project\(libnmo-bb/ { p = 1 }
-            p && $1 == "VERSION" { print $2; exit }' CMakeLists.txt)
-          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
-            echo "::error::tag $GITHUB_REF_NAME does not match version $version"
-            exit 1
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-
-      - uses: actions/download-artifact@v8
-        with:
-          path: dist
-          merge-multiple: true
-
-      - name: Create GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          (cd dist && cat *.sha256 > SHA256SUMS)
-          gh release create "$GITHUB_REF_NAME" \
-            --verify-tag \
-            --title "libnmo-bb $VERSION" \
-            --generate-notes \
-            dist/*.zip dist/*.tar.gz dist/SHA256SUMS

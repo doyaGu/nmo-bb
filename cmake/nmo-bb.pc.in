@@ -2,9 +2,9 @@ prefix=${pcfiledir}/../..
 libdir=${prefix}/@CMAKE_INSTALL_LIBDIR@
 includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
 
-Name: libnmo-bb
+Name: nmo-bb
 Description: Building block packs for the libnmo behavior engine
 Version: @PROJECT_VERSION@
-Requires: libnmo-engine = @PROJECT_VERSION@
+Requires: nmo-engine = @PROJECT_VERSION@
 Cflags: -I${includedir}
 Libs: -L${libdir} @NMO_BB_PC_LIBS@

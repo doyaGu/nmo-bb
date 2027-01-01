@@ -1,7 +1,7 @@
 name: Engine and libnmo sources
 description: >-
-  Check out the revision of libnmo-engine that LIBNMO_ENGINE_REVISION names
-  into ./libnmo-engine and the libnmo that engine names into ./libnmo, with the
+  Check out the revision of nmo-engine that NMO_ENGINE_REVISION names
+  into ./nmo-engine and the libnmo that engine names into ./libnmo, with the
   Lua sources it builds, and put the CMake arguments that select them in
   NMO_SOURCES.
 runs:
@@ -10,20 +10,20 @@ runs:
     - id: engine
       shell: bash
       run: |
-        echo "revision=$(head -n 1 LIBNMO_ENGINE_REVISION)" >> "$GITHUB_OUTPUT"
+        echo "revision=$(head -n 1 NMO_ENGINE_REVISION)" >> "$GITHUB_OUTPUT"
         root="${GITHUB_WORKSPACE//\\//}"
-        echo "NMO_SOURCES=-DNMO_ENGINE_SOURCE=$root/libnmo-engine -DNMO_LIBNMO_SOURCE_DIR=$root/libnmo" >> "$GITHUB_ENV"
+        echo "NMO_SOURCES=-DNMO_ENGINE_SOURCE=$root/nmo-engine -DNMO_LIBNMO_SOURCE_DIR=$root/libnmo" >> "$GITHUB_ENV"
 
     - uses: actions/checkout@v7
       with:
-        repository: doyaGu/libnmo-engine
+        repository: doyaGu/nmo-engine
         ref: ${{ steps.engine.outputs.revision }}
-        path: libnmo-engine
+        path: nmo-engine
         submodules: recursive
 
     - id: libnmo
       shell: bash
-      run: echo "revision=$(head -n 1 libnmo-engine/LIBNMO_REVISION)" >> "$GITHUB_OUTPUT"
+      run: echo "revision=$(head -n 1 nmo-engine/LIBNMO_REVISION)" >> "$GITHUB_OUTPUT"
 
     - uses: actions/checkout@v7
       with:

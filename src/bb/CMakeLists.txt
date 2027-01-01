@@ -180,15 +180,15 @@ if(NMO_BUILD_SHARED)
     list(APPEND _nmo_bb_targets nmo_bb)
 endif()
 string(STRIP "${NMO_BB_PC_LIBS}" NMO_BB_PC_LIBS)
-install(TARGETS ${_nmo_bb_targets} EXPORT libnmo-bbTargets
+install(TARGETS ${_nmo_bb_targets} EXPORT nmo-bbTargets
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
 )
 
-# pkg-config: libnmo-bb (the three packs) requires libnmo-engine.
-configure_file("${PROJECT_SOURCE_DIR}/cmake/libnmo-bb.pc.in"
-    "${PROJECT_BINARY_DIR}/libnmo-bb.pc" @ONLY)
-install(FILES "${PROJECT_BINARY_DIR}/libnmo-bb.pc"
+# pkg-config: nmo-bb (the three packs) requires nmo-engine.
+configure_file("${PROJECT_SOURCE_DIR}/cmake/nmo-bb.pc.in"
+    "${PROJECT_BINARY_DIR}/nmo-bb.pc" @ONLY)
+install(FILES "${PROJECT_BINARY_DIR}/nmo-bb.pc"
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig
 )
