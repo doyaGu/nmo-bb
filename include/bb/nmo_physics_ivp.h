@@ -23,6 +23,12 @@ extern "C" {
 
 typedef struct nmo_physics_ivp nmo_physics_ivp_t;
 
+/** Process-wide diagnostic message sink for libivp output. */
+typedef void (*nmo_physics_ivp_message_fn)(const char *text, void *userdata);
+
+/** Redirect process-wide libivp diagnostic messages, or restore the default with NULL. */
+void nmo_physics_ivp_set_message_output(nmo_physics_ivp_message_fn fn, void *userdata);
+
 #ifdef NMO_HAS_CHECKPOINTS
 typedef struct nmo_physics_ivp_geometry_cache nmo_physics_ivp_geometry_cache_t;
 /**

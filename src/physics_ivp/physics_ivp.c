@@ -30,6 +30,9 @@
 #include "core/nmo_allocator_util.h"
 
 #include <ivp/builder/ivp_build_ledge.h>
+#ifdef NMO_IVP_HAS_MESSAGE_OUTPUT
+#include <ivp/base/ivp_message.h>
+#endif
 #include <ivp/builder/ivp_build_ledge_soup.h>
 #include <ivp/builder/ivp_build_surface.h>
 #include <ivp/controllers/ivp_constraint_types.h>
@@ -42,6 +45,16 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+
+void nmo_physics_ivp_set_message_output(nmo_physics_ivp_message_fn fn, void *userdata)
+{
+#ifdef NMO_IVP_HAS_MESSAGE_OUTPUT
+    ivp_set_message_output(fn, userdata);
+#else
+    (void)fn;
+    (void)userdata;
+#endif
+}
 
 size_t nmo_physics_ivp_body_count(const nmo_physics_ivp_t *p)
 {

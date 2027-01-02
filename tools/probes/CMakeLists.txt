@@ -402,6 +402,8 @@ if(LIBNMO_AUDIT_BUILD_DIR)
         "${audit_archive}nmo_bb_physics${audit_suffix}" "src/bb")
     audit_resolve_library(audit_lib_nmo_bb_terratools "${LIBNMO_AUDIT_BUILD_DIR}"
         "${audit_archive}nmo_bb_terratools${audit_suffix}" "src/bb")
+    audit_resolve_library(audit_lib_nmo_bb_toolbox_compat "${LIBNMO_AUDIT_BUILD_DIR}"
+        "${audit_archive}nmo_bb_toolbox_compat${audit_suffix}" "src/bb")
 
     set(audit_miniz_export_dirs "")
     foreach(miniz_dir IN ITEMS "${LIBNMO_AUDIT_BUILD_DIR}/libnmo/deps/miniz" "${LIBNMO_AUDIT_BUILD_DIR}/deps/miniz")
@@ -422,6 +424,7 @@ if(LIBNMO_AUDIT_BUILD_DIR)
         "${audit_libnmo_repo}/include" "${audit_libnmo_repo}/src")
     target_link_libraries(behavior_kernel_libnmo_probe PRIVATE
         "${audit_lib_nmo_bb_virtools}"
+        "${audit_lib_nmo_bb_toolbox_compat}"
         "${audit_lib_nmo_engine}"
         "${audit_lib_nmo}"
         ${audit_extra_libs} Threads::Threads ZLIB::ZLIB)
@@ -448,6 +451,7 @@ if(LIBNMO_AUDIT_BUILD_DIR)
             "${audit_lib_nmo_bb_virtools}"
             "${audit_lib_nmo_bb_physics}"
             "${audit_lib_nmo_bb_terratools}"
+            "${audit_lib_nmo_bb_toolbox_compat}"
             "${audit_lib_nmo_engine}"
             "${audit_lib_nmo_edit}"
             "${audit_lib_nmo}"

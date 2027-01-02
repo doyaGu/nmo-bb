@@ -139,7 +139,8 @@ set(NMO_BB_TERRATOOLS_SOURCES
 )
 
 # These Toolbox blocks were historically available from the Virtools pack.
-# Include the same implementations in both standalone archives and once in the shared library.
+# Compile them once: into nmo_bb in shared builds, or into a shared internal
+# static archive linked by both nmo_bb_virtools and nmo_bb_terratools in static builds.
 set(NMO_BB_TOOLBOX_COMPAT_SOURCES
     terratools/toolbox/initial_conditions.c
     terratools/toolbox/keyboard.c
@@ -147,13 +148,12 @@ set(NMO_BB_TOOLBOX_COMPAT_SOURCES
     terratools/toolbox/look_at.c
     terratools/toolbox/render_resources.c
 )
-list(APPEND NMO_BB_TERRATOOLS_SOURCES ${NMO_BB_TOOLBOX_COMPAT_SOURCES})
 
 if(NMO_BUILD_SHARED)
     # One shared library holds every pack; nmo_bb_<pack> is an interface target,
     # so consumers link a pack the same way as in a static build.
     add_library(nmo_bb SHARED ${NMO_BB_VIRTOOLS_SOURCES} ${NMO_BB_PHYSICS_SOURCES}
-                              ${NMO_BB_TERRATOOLS_SOURCES})
+                              ${NMO_BB_TERRATOOLS_SOURCES} ${NMO_BB_TOOLBOX_COMPAT_SOURCES})
     nmo_shared_library(nmo_bb)
     target_link_libraries(nmo_bb PUBLIC nmo_engine)
     target_include_directories(nmo_bb PUBLIC "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>")
@@ -161,7 +161,9 @@ if(NMO_BUILD_SHARED)
     set_target_properties(nmo_bb PROPERTIES EXPORT_NAME bb)
     set(NMO_BB_PC_LIBS "-lnmo_bb")
 else()
-    list(APPEND NMO_BB_VIRTOOLS_SOURCES ${NMO_BB_TOOLBOX_COMPAT_SOURCES})
+    add_library(nmo_bb_toolbox_compat STATIC ${NMO_BB_TOOLBOX_COMPAT_SOURCES})
+    target_link_libraries(nmo_bb_toolbox_compat PUBLIC nmo_engine)
+    set_target_properties(nmo_bb_toolbox_compat PROPERTIES EXPORT_NAME bb_toolbox_compat)
     set(NMO_BB_PC_LIBS "")
 endif()
 set(_nmo_bb_targets "")
@@ -173,6 +175,9 @@ foreach(_pack virtools physics terratools)
     else()
         add_library(nmo_bb_${_pack} STATIC ${NMO_BB_${_PACK}_SOURCES})
         target_link_libraries(nmo_bb_${_pack} PUBLIC nmo_engine)
+        if(_pack STREQUAL "virtools" OR _pack STREQUAL "terratools")
+            target_link_libraries(nmo_bb_${_pack} PRIVATE nmo_bb_toolbox_compat)
+        endif()
         target_include_directories(nmo_bb_${_pack} PUBLIC "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>")
         string(APPEND NMO_BB_PC_LIBS " -lnmo_bb_${_pack}")
     endif()
@@ -182,6 +187,9 @@ foreach(_pack virtools physics terratools)
 endforeach()
 if(NMO_BUILD_SHARED)
     list(APPEND _nmo_bb_targets nmo_bb)
+else()
+    list(APPEND _nmo_bb_targets nmo_bb_toolbox_compat)
+    string(APPEND NMO_BB_PC_LIBS " -lnmo_bb_toolbox_compat")
 endif()
 string(STRIP "${NMO_BB_PC_LIBS}" NMO_BB_PC_LIBS)
 install(TARGETS ${_nmo_bb_targets} EXPORT nmo-bbTargets
