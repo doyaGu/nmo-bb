@@ -1,4 +1,7 @@
 #include "bb_tt_mesh_fixture.h"
+#include "object/builtin/nmo_parameteroperation_schemas.h"
+#include "type/nmo_operations.h"
+#include "type/nmo_param_guids.h"
 
 #define GUID_GET_CURVE_POINT NMO_GUID(0x50eb3a17, 0x015c5bf9)
 #define GUID_GET_NEAREST_CURVE_POSITION NMO_GUID(0x04db6e14, 0x2c151f73)
@@ -176,6 +179,86 @@ TEST(engine_tt, bounding_spheres_meet_and_the_missile_homes_in)
     float velocity[3] = {0, 0, 0};
     read_value(&f, BLOCK_POUT(&f, homing, 0), velocity, sizeof(velocity));
     ASSERT_FLOAT_EQ(2.0f, velocity[0], 1e-4f);
+    fixture_end(&f);
+}
+
+typedef struct tt_geom_op_trace {
+    nmo_object_id_t ids[4];
+    size_t count;
+} tt_geom_op_trace_t;
+
+static void capture_tt_geom_ops(const nmo_engine_event_t *event, void *user_data)
+{
+    tt_geom_op_trace_t *trace = user_data;
+    if (event->kind == NMO_ENGINE_EVENT_OPERATION && trace->count < 4) {
+        trace->ids[trace->count++] = event->object_id;
+    }
+}
+
+TEST(engine_tt, bounding_sphere_missing_entity_activates_false_and_homing_reaches_at_exact_radius)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t a = unit_cube(&f, "A", 0.0f, 0.0f, 0.0f);
+    nmo_object_id_t goal = unit_cube(&f, "Goal", 10.0f, 0.0f, 0.0f);
+    /* unit_cube has vertices at +/-0.5 -> bounding radius sqrt(3)/2; step of 2.0 lands at exact radius. */
+    const float radius = sqrtf(0.75f);
+    nmo_object_id_t missile = placed(&f, NMO_CID_3DENTITY, "Missile", 10.0f - radius - 2.0f, 0.0f, 0.0f);
+    ASSERT_TRUE(a && goal && missile);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    nmo_script_edit_add_node_options_t sphere_opts = {
+        .manager_entry = nmo_manager_entry_options_default(),
+        .no_defaults = true,
+    };
+    nmo_object_id_t sphere = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_node_ex(
+        f.tx, f.script_id, GUID_BOUNDING_SPHERE, "Missing Sphere", &sphere_opts, &sphere));
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, sphere, 0), 0);
+    nmo_object_id_t homing = started_block(&f, GUID_HOMING_MISSILE, "Boundary Homing");
+    ASSERT_TRUE(sphere && homing);
+    fixture_input_int(&f, BLOCK_PIN(&f, sphere, 0), (int32_t)a);
+    fixture_input_int(&f, BLOCK_PIN(&f, sphere, 1), 0);
+    const float threshold = 0.5f;
+    fixture_input_value(&f, BLOCK_PIN(&f, sphere, 4), &threshold, sizeof(threshold));
+    nmo_object_id_t ops[2] = {0, 0};
+    for (int i = 0; i < 2; i++) {
+        nmo_object_id_t operand = 0;
+        ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(
+            f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL, CKPGUID_BOOL, "Hier", &operand));
+        ASSERT_EQ(NMO_OK, nmo_script_edit_add_operation(
+            f.tx, f.script_id, NMO_OP_GUID_NOT, operand, 0, 0, &ops[i]));
+        const nmo_parameteroperation_state_t *op_state = fixture_state(&f, ops[i]);
+        ASSERT_NOT_NULL(op_state);
+        ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(
+            f.tx, nmo_parameteroperation_out_id(op_state), BLOCK_PIN(&f, sphere, 2 + i)));
+    }
+    nmo_object_id_t sphere_outs[2], reach_outs[2];
+    watch_outputs(&f, sphere, sphere_outs);
+
+    fixture_input_int(&f, fixture_target(&f, homing), (int32_t)missile);
+    fixture_input_int(&f, BLOCK_PIN(&f, homing, 0), (int32_t)goal);
+    const float speed = 100.0f; /* 2.0 units in 20 ms */
+    fixture_input_value(&f, BLOCK_PIN(&f, homing, 1), &speed, sizeof(speed));
+    watch_outputs(&f, homing, reach_outs);
+
+    nmo_engine_options_t options = nmo_engine_options_default();
+    options.fail_on = NMO_ENGINE_FAIL_ALL;
+    fixture_commit(&f, &options);
+    tt_geom_op_trace_t trace = {0};
+    nmo_engine_set_trace(f.engine, capture_tt_geom_ops, &trace);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_FLOAT_EQ(radius, nmo_engine_entity_radius(f.engine, goal), 1e-6f);
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    /* Missing entity activates False (output 1) with CKBR_OK after reading inputs 2 & 3. */
+    ASSERT_EQ(2u, trace.count);
+    ASSERT_EQ(ops[0], trace.ids[0]);
+    ASSERT_EQ(ops[1], trace.ids[1]);
+    ASSERT_EQ(0u, runs(&f, sphere_outs[0]));
+    ASSERT_EQ(1u, runs(&f, sphere_outs[1]));
+    /* Exact equality distance == radius activates Target Reach (output 0), not Loop Out (output 1). */
+    ASSERT_EQ(1u, runs(&f, reach_outs[0]));
+    ASSERT_EQ(0u, runs(&f, reach_outs[1]));
     fixture_end(&f);
 }
 
@@ -720,6 +803,7 @@ TEST(engine_tt, sky_around_follows_the_viewpoint)
 TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_tt, curve_blocks_pick_points_project_and_collide);
     REGISTER_TEST(engine_tt, bounding_spheres_meet_and_the_missile_homes_in);
+    REGISTER_TEST(engine_tt, bounding_sphere_missing_entity_activates_false_and_homing_reaches_at_exact_radius);
     REGISTER_TEST(engine_tt, follow_camera_eases_the_camera_and_its_target);
     REGISTER_TEST(engine_tt, generate_plane_makes_its_entity_and_mesh);
     REGISTER_TEST(engine_tt, sinus_and_magnet_deform_their_meshes);

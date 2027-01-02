@@ -27,6 +27,8 @@
 #define GUID_ALIGN_2D NMO_GUID(0x03385bc3, 0x1034102f)
 #define GUID_ALIGN_3D NMO_GUID(0x0f384bc3, 0x1b34102f)
 #define GUID_FLOW_LAYOUT_2D NMO_GUID(0x295f342c, 0x95e467e6)
+#define GUID_FLOW_LAYOUT_3D NMO_GUID(0x245fb72c, 0xa5e437e6)
+#define OP_GET_PARENT NMO_GUID(0x5bf9718f, 0x030b698c)
 #define GUID_GRID_LAYOUT_2D NMO_GUID(0x265f342c, 0x95e466e6)
 #define GUID_GET_PROPORTIONAL_SCREEN_POS NMO_GUID(0x671e53a2, 0x5ba16d62)
 #define GUID_GET_SCREEN_PROPORTIONAL_POS NMO_GUID(0x7bdf0404, 0x0f765834)
@@ -821,7 +823,67 @@ TEST(engine_interface, resize_view_and_additional_view)
     fixture_end(&f);
 }
 
+typedef struct layout_op_count {
+    nmo_object_id_t op;
+    unsigned reads;
+} layout_op_count_t;
+
+static void count_layout_op(const nmo_engine_event_t *event, void *user_data)
+{
+    layout_op_count_t *counter = user_data;
+    if (event->kind == NMO_ENGINE_EVENT_OPERATION && event->object_id == counter->op) {
+        counter->reads++;
+    }
+}
+
+TEST(engine_interface, flow_layout_3d_reads_model_input_once)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t root = placed(&f, "Root", 0.0f, 0.0f, 0.0f, 2.0f);
+    nmo_object_id_t probe = placed(&f, "Probe", 0.0f, 0.0f, 0.0f, 1.0f);
+    nmo_object_id_t first = placed(&f, "First", 5.0f, 0.0f, 0.0f, 1.0f);
+    nmo_object_id_t second = placed(&f, "Second", 10.0f, 0.0f, 0.0f, 1.0f);
+    nmo_object_id_t group = fixture_create(&f, NMO_CID_GROUP, "Items");
+    ASSERT_TRUE(root && probe && first && second && group);
+    ((nmo_3dentity_state_t *)fixture_state(&f, probe))->parent = nmo_ref_from_id(root);
+    nmo_group_state_t *group_state = (nmo_group_state_t *)fixture_state(&f, group);
+    nmo_ref_t *members = NULL;
+    ASSERT_EQ(NMO_OK, nmo_array_extend(&group_state->object_ids, 2, (void **)&members));
+    members[0] = nmo_ref_from_id(first);
+    members[1] = nmo_ref_from_id(second);
+
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    nmo_object_id_t layout = started(&f, GUID_FLOW_LAYOUT_3D, "Flow 3D");
+    ASSERT_TRUE(layout != 0);
+    fixture_input_int(&f, fixture_target(&f, layout), (int32_t)group);
+
+    nmo_object_id_t probe_param = 0, parent_op = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(
+        f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL, CKPGUID_3DENTITY, "ProbeRef", &probe_param));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_operation_ex(
+        f.tx, f.script_id, OP_GET_PARENT,
+        CKPGUID_3DENTITY, CKPGUID_3DENTITY, CKPGUID_NONE, probe_param, 0, 0, &parent_op));
+    const nmo_parameteroperation_state_t *op_state = fixture_state(&f, parent_op);
+    ASSERT_NOT_NULL(op_state);
+    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(
+        f.tx, nmo_parameteroperation_out_id(op_state), BLOCK_PIN(&f, layout, 0)));
+
+    fixture_commit(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_engine_set_param_value(f.engine, probe_param, &probe, sizeof(probe)));
+    layout_op_count_t counter = {.op = parent_op, .reads = 0};
+    nmo_engine_set_trace(f.engine, count_layout_op, &counter);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(1u, counter.reads);
+    ASSERT_EQ(root, nmo_engine_entity_parent(f.engine, first));
+    ASSERT_EQ(root, nmo_engine_entity_parent(f.engine, second));
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
+REGISTER_TEST(engine_interface, flow_layout_3d_reads_model_input_once);
 REGISTER_TEST(engine_interface, system_font_with_only_font_output);
 REGISTER_TEST(engine_interface, fonts_are_numbered_by_name);
 REGISTER_TEST(engine_interface, text_2d_draws_until_off);

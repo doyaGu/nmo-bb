@@ -11,7 +11,9 @@ static int apply_initial_condition(nmo_engine_block_t *block, bool save)
     nmo_engine_t *engine = nmo_engine_block_engine(block);
     nmo_object_id_t target = nmo_engine_block_target(block);
     if (target == 0) return NMO_ENGINE_BR_OWNERERROR;
-    if (!nmo_engine_scene_exists(engine, 0)) return NMO_ENGINE_BR_GENERICERROR;
+    if (!nmo_engine_scene_exists(engine, 0)) {
+        return save ? NMO_ENGINE_BR_OWNERERROR : NMO_ENGINE_BR_GENERICERROR;
+    }
 
     if (save) nmo_engine_save_initial_condition(engine, target);
     else nmo_engine_restore_initial_condition(engine, target);
@@ -19,8 +21,7 @@ static int apply_initial_condition(nmo_engine_block_t *block, bool save)
     /* The DLL enumerates the contiguous 3D entity classes before reading the hierarchy pin. */
     int32_t type = nmo_engine_object_class(engine, target);
     if (type >= NMO_CID_3DENTITY && type <= NMO_CID_CURVE) {
-        uint8_t hierarchy = 0;
-        nmo_engine_block_get_input_value(block, 0, &hierarchy, sizeof(hierarchy));
+        int32_t hierarchy = bb_input_int(block, 0, 0);
         if (hierarchy != 0) nmo_engine_apply_descendant_initial_conditions(engine, target, save);
     }
     nmo_engine_block_emit_event(block, NMO_ENGINE_EVENT_EFFECT, target, 0);

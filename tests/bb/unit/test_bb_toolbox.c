@@ -238,6 +238,67 @@ TEST(engine_toolbox, save_and_restore_ic_follow_the_hierarchy_flag)
     fixture_end(&f);
 }
 
+TEST(engine_toolbox, save_and_restore_ic_read_full_ckbool_hierarchy_flag)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t child = fixture_create(&f, NMO_CID_3DENTITY, "Child");
+    nmo_object_id_t array = fixture_create(&f, NMO_CID_DATAARRAY, "Array");
+    nmo_3dentity_state_t *state = fixture_state(&f, child);
+    ASSERT_TRUE(child && array && state != NULL);
+    state->parent = nmo_ref_from_id(f.owner_id);
+    nmo_object_id_t save_in = 0, restore_in = 0, non3d_in = 0;
+    nmo_object_id_t save_script = fixture_add_script(&f, "Save", &save_in);
+    nmo_object_id_t restore_script = fixture_add_script(&f, "Restore", &restore_in);
+    nmo_object_id_t non3d_script = fixture_add_script(&f, "Non3D", &non3d_in);
+    fixture_begin_edit(&f);
+    nmo_object_id_t save = fixture_block_in(&f, save_script, GUID_SAVE_IC, "Save");
+    nmo_object_id_t restore = fixture_block_in(&f, restore_script, GUID_RESTORE_IC, "Restore");
+    nmo_object_id_t non3d = fixture_block_in(&f, non3d_script, GUID_SAVE_IC, "Non3D Save");
+    ASSERT_TRUE(save && restore && non3d);
+    fixture_input_int(&f, fixture_target(&f, save), (int32_t)f.owner_id);
+    fixture_input_int(&f, fixture_target(&f, restore), (int32_t)f.owner_id);
+    /* Nonzero high byte (0x100) must read as truthy CKBOOL rather than truncating to uint8_t 0. */
+    fixture_input_int(&f, BLOCK_PIN(&f, save, 0), 0x100);
+    fixture_input_int(&f, BLOCK_PIN(&f, restore, 0), 0x100);
+    fixture_link_in(&f, save_script, save_in, BLOCK_IN(&f, save, 0), 0);
+    fixture_link_in(&f, restore_script, restore_in, BLOCK_IN(&f, restore, 0), 0);
+
+    fixture_input_int(&f, fixture_target(&f, non3d), (int32_t)array);
+    nmo_object_id_t operand = 0, op = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(
+        f.tx, non3d_script, NMO_SCRIPT_EDIT_PARAM_LOCAL, CKPGUID_BOOL, "Flag", &operand));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_operation(
+        f.tx, non3d_script, NMO_OP_GUID_NOT, operand, 0, 0, &op));
+    const nmo_parameteroperation_state_t *op_state = fixture_state(&f, op);
+    ASSERT_NOT_NULL(op_state);
+    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(
+        f.tx, nmo_parameteroperation_out_id(op_state), BLOCK_PIN(&f, non3d, 0)));
+    fixture_link_in(&f, non3d_script, non3d_in, BLOCK_IN(&f, non3d, 0), 0);
+
+    fixture_commit_bare(&f, NULL);
+    ASSERT_EQ(NMO_OK, nmo_bb_terratools_register(f.engine));
+    operation_trace_t trace = {0};
+    nmo_engine_set_trace(f.engine, capture_operations, &trace);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_NONE));
+    set_x(&f, f.owner_id, 3.0f);
+    set_x(&f, child, 6.0f);
+    step_script(&f, save_script);
+    set_x(&f, f.owner_id, 11.0f);
+    set_x(&f, child, 22.0f);
+    step_script(&f, restore_script);
+    float matrix[16];
+    ASSERT_TRUE(nmo_engine_entity_world_matrix(f.engine, f.owner_id, matrix));
+    ASSERT_FLOAT_EQ(3.0f, matrix[12], 0.0f);
+    ASSERT_TRUE(nmo_engine_entity_world_matrix(f.engine, child, matrix));
+    ASSERT_FLOAT_EQ(6.0f, matrix[12], 0.0f);
+
+    /* Non-3D-entity target does not evaluate Hierarchy? input. */
+    step_script(&f, non3d_script);
+    ASSERT_EQ(0u, trace.count);
+    fixture_end(&f);
+}
+
 TEST(engine_toolbox, key_waiter_replaces_the_key_port_and_off_takes_priority)
 {
     engine_fixture_t f;
@@ -434,6 +495,7 @@ REGISTER_TEST(engine_toolbox, the_virtools_pack_keeps_legacy_toolbox_bindings);
 REGISTER_TEST(engine_toolbox, look_at_reads_hierarchy_and_each_axis_in_order);
 REGISTER_TEST(engine_toolbox, flush_evicts_resident_textures_and_checkpoint_restores_residency);
 REGISTER_TEST(engine_toolbox, save_and_restore_ic_follow_the_hierarchy_flag);
+REGISTER_TEST(engine_toolbox, save_and_restore_ic_read_full_ckbool_hierarchy_flag);
 REGISTER_TEST(engine_toolbox, key_waiter_replaces_the_key_port_and_off_takes_priority);
 REGISTER_TEST(engine_toolbox, input_string_replays_caret_repeats_and_end_key);
 REGISTER_TEST(engine_toolbox, create_font_ex_applies_only_the_dlls_first_255_rows);

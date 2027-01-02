@@ -35,6 +35,7 @@
 #define GUID_CALL_SCRIPT NMO_GUID(0x1a7d5b17, 0x70630fed)
 #define GUID_SOUND_LOAD NMO_GUID(0x02bc537c, 0x147c22e0)
 #define GUID_GET_CURRENT_SCENE NMO_GUID(0x00dc125f, 0x592b00a8)
+#define GUID_DUMMY0 NMO_GUID(0xd0b7adf3, 0xd3ff3cf6)
 #define GUID_REMOVE_OBJECT_FROM_SCENE NMO_GUID(0x683925f3, 0x6fdd3f16)
 #define GUID_LAUNCH_SCENE NMO_GUID(0x188d6d43, 0x169613dd)
 
@@ -161,6 +162,35 @@ TEST(engine_narratives, set_ic_save_state_and_read_state_bring_the_object_back)
     move_x(&f, f.owner_id, 11.0f);
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 10.0f)); /* Read State */
     ASSERT_FLOAT_EQ(9.0f, x_of(&f, f.owner_id), 0.0f);
+    fixture_end(&f);
+}
+
+TEST(engine_narratives, dummy0_has_no_execution_function_and_returns_generic_error)
+{
+    engine_fixture_t f;
+    fixture_begin(&f);
+    nmo_object_id_t dummy = fixture_block(&f, GUID_DUMMY0, "Dummy0");
+    ASSERT_TRUE(dummy != 0);
+    nmo_object_id_t dummy_in = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_io(f.tx, dummy, NMO_SCRIPT_EDIT_IO_INPUT, "In", &dummy_in));
+    fixture_link(&f, f.script_in, dummy_in, 0);
+    nmo_engine_options_t options = nmo_engine_options_default();
+    options.fail_on = NMO_ENGINE_FAIL_BLOCK_ERROR;
+    fixture_commit(&f, &options);
+
+    ASSERT_TRUE(nmo_engine_has_block(f.engine, GUID_DUMMY0));
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    int32_t edit_result = -1;
+    ASSERT_EQ(NMO_OK, nmo_engine_notify_behavior_edited(f.engine, dummy, &edit_result));
+    ASSERT_EQ(NMO_ENGINE_BR_OK, edit_result);
+
+    ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_engine_step(f.engine, 16.0f));
+    nmo_engine_event_t failure;
+    ASSERT_TRUE(nmo_engine_failure(f.engine, &failure));
+    ASSERT_EQ(NMO_ENGINE_EVENT_EXECUTE, failure.kind);
+    ASSERT_EQ(dummy, failure.behavior_id);
+    ASSERT_EQ(NMO_ENGINE_BR_GENERICERROR, failure.result);
+    ASSERT_TRUE(nmo_engine_behavior_is_active(f.engine, dummy));
     fixture_end(&f);
 }
 
@@ -615,6 +645,7 @@ TEST_MAIN_BEGIN()
     REGISTER_TEST(engine_narratives, global_states_enter_leave_and_test);
     REGISTER_TEST(engine_narratives, missing_global_state_consumes_input_without_pulsing_out);
     REGISTER_TEST(engine_narratives, set_ic_save_state_and_read_state_bring_the_object_back);
+    REGISTER_TEST(engine_narratives, dummy0_has_no_execution_function_and_returns_generic_error);
     REGISTER_TEST(engine_narratives, object_rename_and_attach_script);
     REGISTER_TEST(engine_narratives, attach_script_reads_reset_even_without_activation);
     REGISTER_TEST(engine_narratives, legacy_activate_script_reads_reset_before_missing_script);

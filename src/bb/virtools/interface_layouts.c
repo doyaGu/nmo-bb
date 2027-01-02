@@ -446,7 +446,6 @@ static int bb_flow_layout_3d(nmo_engine_block_t *b)
         }
         place.x = (float)((double)place.x - ((double)(n - 1) * gap + total) * 0.5);
     }
-    nmo_object_id_t model_id = nmo_engine_block_get_input_object(b, 0);
     for (int32_t i = 0; i < count; i++) {
         nmo_object_id_t entity = live_entity(engine, nmo_engine_group_object(engine, group, i));
         if (entity == 0) {
@@ -462,7 +461,7 @@ static int bb_flow_layout_3d(nmo_engine_block_t *b)
         at.y = at.y - scale.y;
         place_entity(b, entity, at, keep);
         nmo_engine_block_set_entity_orientation(b, entity, 0, axes, keep);
-        nmo_engine_block_set_entity_parent(b, entity, model_id);
+        nmo_engine_block_set_entity_parent(b, entity, model);
         if (flow & 1) {
             if (alignment & (FLOW_LEFT | FLOW_CENTER)) {
                 place.x = scale.x + scale.x + gap + place.x;

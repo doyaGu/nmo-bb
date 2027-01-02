@@ -210,7 +210,7 @@ int tt_toolbox_homing_missile(nmo_engine_block_t *b)
     nmo_engine_block_set_output_value(b, 0, &velocity, sizeof(velocity));
     const nmo_vector_t remaining = {next.x - to.x, next.y - to.y, next.z - to.z};
     float distance = (float)sqrt((double)(remaining.z * remaining.z + remaining.y * remaining.y + remaining.x * remaining.x));
-    bb_activate_output(b, nmo_engine_entity_radius(engine, destination) <= distance ? 1 : 0);
+    bb_activate_output(b, distance > nmo_engine_entity_radius(engine, destination) ? 1 : 0);
     return NMO_ENGINE_BR_OK;
 }
 

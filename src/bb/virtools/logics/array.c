@@ -281,12 +281,7 @@ static int bb_shuffle_order(nmo_engine_block_t *b)
     if (array == 0) {
         return NMO_ENGINE_BR_OWNERERROR;
     }
-    nmo_engine_t *engine = nmo_engine_block_engine(b);
-    int32_t rows = nmo_engine_array_row_count(engine, array);
-    for (int32_t i = 0; i < rows; i++) {
-        int32_t r = (int32_t)(nmo_engine_block_random(b) * 32768.0); /* rand() */
-        nmo_engine_array_swap_rows(engine, array, i, r % rows);
-    }
+    nmo_engine_array_shuffle(nmo_engine_block_engine(b), array);
     bb_deactivate_input(b, 0);
     bb_activate_output(b, 0);
     return NMO_ENGINE_BR_OK;

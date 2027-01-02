@@ -23,7 +23,10 @@
 #include "object/nmo_object_enum_defs.h"
 #include "engine/motion/animation/animation.h"
 #include "object/nmo_class_ids.h"
+#include "type/nmo_operations.h"
+#include "type/nmo_param_guids.h"
 #include "type/nmo_type_guids.h"
+#include "object/builtin/nmo_parameteroperation_schemas.h"
 #include "object/nmo_ref.h"
 #include "core/nmo_arena.h"
 
@@ -36,6 +39,8 @@
 #define GUID_COMBINE_TEXTURE NMO_GUID(0x84be2329, 0xaed66ce1)
 #define GUID_WATER_TEXTURE NMO_GUID(0x3df93ddc, 0x9c89c141)
 #define GUID_PIXEL_VALUE NMO_GUID(0x473167b6, 0x48f75a1d)
+#define GUID_GET_TEXTURE_INFO NMO_GUID(0x250c4d8d, 0x288960d9)
+#define OP_GET_OBJECT_BY_NAME NMO_GUID(0x599203f6, 0x23b06096)
 #define GUID_READ_CONFIG NMO_GUID(0x4a888d94, 0x21ccccfa)
 #define GUID_WRITE_CONFIG NMO_GUID(0x4a797d94, 0x21ab5cfa)
 #define GUID_OUTPUT_TO_CONSOLE NMO_GUID(0x18655b3f, 0x68291dc3)
@@ -1106,7 +1111,101 @@ TEST(engine_addons, copy_buffer_to_texture_asks_the_frame_for_a_copy)
     fixture_end(&f);
 }
 
+typedef struct addons_op_trace {
+    nmo_object_id_t ids[4];
+    size_t count;
+} addons_op_trace_t;
+
+static void capture_addons_ops(const nmo_engine_event_t *event, void *user_data)
+{
+    addons_op_trace_t *trace = user_data;
+    if (event->kind == NMO_ENGINE_EVENT_OPERATION && trace->count < 4) {
+        trace->ids[trace->count++] = event->object_id;
+    }
+}
+
+TEST(engine_addons, combine_texture_evaluates_color_texture_before_color_filter)
+{
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t target = fixture_create(&f, NMO_CID_TEXTURE, "Combined");
+    nmo_object_id_t color = fixture_create(&f, NMO_CID_TEXTURE, "ColorTex");
+    ASSERT_TRUE(target != 0 && color != 0);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    nmo_object_id_t combine = fixture_block(&f, GUID_COMBINE_TEXTURE, "Combine");
+    ASSERT_TRUE(combine != 0);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, combine, 0), 0);
+    fixture_input_int(&f, fixture_target(&f, combine), (int32_t)target);
+
+    nmo_object_id_t name_param = 0, color_op = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(
+        f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL, CKPGUID_STRING, "TexName", &name_param));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_value(f.tx, name_param, "ColorTex"));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_operation_ex(
+        f.tx, f.script_id, OP_GET_OBJECT_BY_NAME,
+        CKPGUID_OBJECT, CKPGUID_STRING, CKPGUID_NONE, name_param, 0, 0, &color_op));
+    const nmo_parameteroperation_state_t *color_op_state = fixture_state(&f, color_op);
+    ASSERT_NOT_NULL(color_op_state);
+    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(
+        f.tx, nmo_parameteroperation_out_id(color_op_state), BLOCK_PIN(&f, combine, 0)));
+
+    nmo_object_id_t base_color = 0, red = 0, filter_op = 0;
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(
+        f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL, CKPGUID_COLOR, "BaseColor", &base_color));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_parameter(
+        f.tx, f.script_id, NMO_SCRIPT_EDIT_PARAM_LOCAL, CKPGUID_FLOAT, "Red", &red));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_value(f.tx, base_color, "255,255,255,255"));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_set_parameter_value(f.tx, red, "1.0"));
+    ASSERT_EQ(NMO_OK, nmo_script_edit_add_operation_ex(
+        f.tx, f.script_id, NMO_OP_GUID_SET_RED,
+        CKPGUID_COLOR, CKPGUID_COLOR, CKPGUID_FLOAT, base_color, red, 0, &filter_op));
+    const nmo_parameteroperation_state_t *filter_op_state = fixture_state(&f, filter_op);
+    ASSERT_NOT_NULL(filter_op_state);
+    ASSERT_EQ(NMO_OK, nmo_script_edit_connect_parameter(
+        f.tx, nmo_parameteroperation_out_id(filter_op_state), BLOCK_PIN(&f, combine, 1)));
+
+    fixture_commit(&f, NULL);
+    addons_op_trace_t trace = {0};
+    nmo_engine_set_trace(f.engine, capture_addons_ops, &trace);
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_NOT_NULL(filled(&f, target, 0, 1, 1, 0));
+    ASSERT_NOT_NULL(filled(&f, color, 0, 1, 1, 200));
+
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 20.0f));
+    ASSERT_EQ(2u, trace.count);
+    ASSERT_EQ(color_op, trace.ids[0]);
+    ASSERT_EQ(filter_op, trace.ids[1]);
+    fixture_end(&f);
+}
+
+TEST(engine_addons, pixel_value_and_get_texture_info_return_out_of_memory_on_empty_target)
+{
+    const nmo_guid_t guids[] = {GUID_PIXEL_VALUE, GUID_GET_TEXTURE_INFO};
+    for (size_t i = 0; i < sizeof(guids) / sizeof(guids[0]); i++) {
+        engine_fixture_t f;
+        fixture_begin(&f);
+        nmo_object_id_t block = fixture_block(&f, guids[i], "EmptyTarget");
+        ASSERT_TRUE(block != 0);
+        fixture_link(&f, f.script_in, BLOCK_IN(&f, block, 0), 0);
+        fixture_input_int(&f, fixture_target(&f, block), 0);
+        nmo_engine_options_t options = nmo_engine_options_default();
+        options.fail_on = NMO_ENGINE_FAIL_BLOCK_ERROR;
+        fixture_commit(&f, &options);
+
+        ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+        ASSERT_EQ(NMO_ERR_VALIDATION_FAILED, nmo_engine_step(f.engine, 16.0f));
+        nmo_engine_event_t failure;
+        ASSERT_TRUE(nmo_engine_failure(f.engine, &failure));
+        ASSERT_EQ(block, failure.behavior_id);
+        ASSERT_EQ(-6, failure.result); /* CKERR_OUTOFMEMORY */
+        fixture_end(&f);
+    }
+}
+
 TEST_MAIN_BEGIN()
+REGISTER_TEST(engine_addons, combine_texture_evaluates_color_texture_before_color_filter);
+REGISTER_TEST(engine_addons, pixel_value_and_get_texture_info_return_out_of_memory_on_empty_target);
 REGISTER_TEST(engine_addons, filter_and_blend_textures_use_the_dll_integer_arithmetic);
 REGISTER_TEST(engine_addons, combine_texture_reads_the_updated_blue_channel_when_alpha_aliases_target);
 REGISTER_TEST(engine_addons, water_texture_steps_the_older_slot_and_swaps);

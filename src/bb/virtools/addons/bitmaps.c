@@ -79,9 +79,9 @@ int bb_addons_combine_texture(nmo_engine_block_t *b)
     nmo_object_id_t target = nmo_engine_block_target(b);
     if (!nmo_engine_bitmap_exists(engine, target)) return NMO_ENGINE_BR_OWNERERROR;
 
+    nmo_object_id_t color = nmo_engine_block_get_input_object(b, 0);
     float filter[4] = {1.0f, 1.0f, 1.0f, 1.0f};
     nmo_engine_block_get_input_value(b, 1, filter, sizeof(filter));
-    nmo_object_id_t color = nmo_engine_block_get_input_object(b, 0);
     nmo_engine_bitmap_combine_color(engine, target, color, filter);
 
     nmo_object_id_t alpha = nmo_engine_block_get_input_object(b, 2);
@@ -174,7 +174,7 @@ int bb_addons_pixel_value(nmo_engine_block_t *b)
     nmo_engine_t *engine = nmo_engine_block_engine(b);
     nmo_object_id_t target = nmo_engine_block_target(b);
     if (!nmo_engine_bitmap_exists(engine, target)) {
-        return NMO_ENGINE_BR_OWNERERROR;
+        return -6; /* CKERR_OUTOFMEMORY */
     }
     bool use_2d = bb_local_int(b, 0, 1) != 0, homogeneous = bb_local_int(b, 1, 0) != 0;
     int32_t mode = bb_input_int(b, 2, VXTEXTURE_ADDRESSWRAP), slot = bb_input_int(b, 0, 0);
@@ -205,7 +205,7 @@ int bb_addons_get_texture_info(nmo_engine_block_t *b)
     nmo_engine_t *engine = nmo_engine_block_engine(b);
     nmo_object_id_t target = nmo_engine_block_target(b);
     if (!nmo_engine_bitmap_exists(engine, target)) {
-        return NMO_ENGINE_BR_OWNERERROR;
+        return -6; /* CKERR_OUTOFMEMORY */
     }
     nmo_engine_block_set_output_text(b, 0, nmo_engine_bitmap_file_name(engine, target));
     bb_set_output_int(b, 1, nmo_engine_object_priority(engine, target));

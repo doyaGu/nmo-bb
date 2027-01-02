@@ -1078,7 +1078,46 @@ TEST(engine_arrays, fill_group_by_class_skips_private_objects)
     }
 }
 
+TEST(engine_arrays, shuffle_order_matches_ck_raw_u15_random_sequence)
+{
+    static const int32_t row_keys[8] = {10, 20, 30, 40, 50, 60, 70, 80};
+    static const float row_weights[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+    static const char *const row_names[8] = {"0", "1", "2", "3", "4", "5", "6", "7"};
+    engine_fixture_t f;
+    fixture_begin_document(&f);
+    nmo_object_id_t array = create_array(&f, 0, 8, row_keys, row_weights, row_names);
+    ASSERT_TRUE(array != 0);
+    f.script_id = fixture_add_script(&f, "Script", &f.script_in);
+    fixture_begin_edit(&f);
+    nmo_object_id_t shuffle = array_block(&f, GUID_SHUFFLE_ORDER, "Shuffle", array);
+    ASSERT_TRUE(shuffle != 0);
+    fixture_link(&f, f.script_in, BLOCK_IN(&f, shuffle, 0), 0);
+    nmo_engine_options_t options = nmo_engine_options_default();
+    options.random_seed = 0x12345678u;
+    fixture_commit(&f, &options);
+
+    ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
+    ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16.0f));
+
+    int32_t expected[8] = {10, 20, 30, 40, 50, 60, 70, 80};
+    uint32_t state = 0x12345678u;
+    for (int32_t i = 0; i < 8; i++) {
+        state = state * 214013u + 2531011u;
+        int32_t target = (int32_t)(((state >> 16) & 0x7fffu) % 8u);
+        int32_t tmp = expected[i];
+        expected[i] = expected[target];
+        expected[target] = tmp;
+    }
+    for (int32_t r = 0; r < 8; r++) {
+        nmo_engine_cell_t cell;
+        ASSERT_EQ(NMO_OK, nmo_engine_array_get_cell(f.engine, array, r, 0, &cell));
+        ASSERT_EQ((uint32_t)expected[r], cell.value);
+    }
+    fixture_end(&f);
+}
+
 TEST_MAIN_BEGIN()
+    REGISTER_TEST(engine_arrays, shuffle_order_matches_ck_raw_u15_random_sequence);
     REGISTER_TEST(engine_arrays, fill_group_by_class_skips_private_objects);
     REGISTER_TEST(engine_arrays, get_cell_reads_a_cell_or_reports_not_found);
     REGISTER_TEST(engine_arrays, set_cell_and_add_row_change_the_engine_copy);

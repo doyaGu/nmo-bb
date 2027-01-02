@@ -257,13 +257,17 @@ int tt_toolbox_bounding_sphere_intersection(nmo_engine_block_t *b)
     nmo_engine_t *engine = nmo_engine_block_engine(b);
     bb_deactivate_input(b, 0);
     nmo_object_id_t entities[2] = {toolbox_input_entity(b, 0), toolbox_input_entity(b, 1)};
-    if (entities[0] == 0 || entities[1] == 0) return NMO_ENGINE_BR_PARAMETERERROR;
+    bool hierarchies[2] = {bb_input_int(b, 2, 0) != 0, bb_input_int(b, 3, 0) != 0};
     float threshold = bb_input_float(b, 4, 0.5f);
+    if (entities[0] == 0 || entities[1] == 0) {
+        bb_activate_output(b, 1);
+        return NMO_ENGINE_BR_OK;
+    }
     nmo_vector_t centres[2];
     float radii[2];
     for (int e = 0; e < 2; e++) {
-        bool hierarchy = bb_input_int(b, 2 + e, 0) != 0;
-        nmo_engine_entity_threshold_sphere(engine, entities[e], hierarchy, threshold, &centres[e], &radii[e]);
+        nmo_engine_entity_threshold_sphere(engine, entities[e], hierarchies[e], threshold,
+                                           &centres[e], &radii[e]);
     }
     float d = distance_squared(&centres[1], &centres[0]);
     bb_activate_output(b, d <= radii[1] + radii[0] ? 0 : 1);

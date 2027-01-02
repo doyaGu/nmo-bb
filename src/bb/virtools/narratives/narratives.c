@@ -369,10 +369,12 @@ static int bb_attach_script(nmo_engine_block_t *b)
     return NMO_ENGINE_BR_OK;
 }
 
-/* Dummy0: a prototype without inputs, outputs or function */
-static int bb_dummy0(nmo_engine_block_t *b)
+/* Dummy0: obsolete prototype with function=NULL; registered via a muted callback so
+ * function-mode instances return CKBR_GENERICERROR and keep their active flag. */
+static int cb_dummy0(nmo_engine_block_t *b, uint32_t message)
 {
     (void)b;
+    (void)message;
     return NMO_ENGINE_BR_OK;
 }
 
@@ -456,7 +458,7 @@ static const nmo_engine_block_desc_t blocks[] = {
     {NMO_GUID_INIT(0x3ab6273f, 0x578f7118), "Read State", bb_read_state, NULL, NULL},
     {NMO_GUID_INIT(0x4cae18cc, 0x03520c5a), "Object Rename", bb_object_rename, NULL, NULL},
     {NMO_GUID_INIT(0x1dba5f4a, 0x14481212), "Attach Script", bb_attach_script, NULL, NULL},
-    {NMO_GUID_INIT(0xd0b7adf3, 0xd3ff3cf6), "Dummy0", bb_dummy0, NULL, NULL},
+    {NMO_GUID_INIT(0xd0b7adf3, 0xd3ff3cf6), "Dummy0", NULL, cb_dummy0, NULL},
     {NMO_GUID_INIT(0x00dc125f, 0x592b00a8), "Get Current Scene", bb_get_current_scene, NULL, NULL},
     {NMO_GUID_INIT(0x4f7d5221, 0x4c852520), "Add Object To Scene", bb_add_object_to_scene, NULL, NULL},
     {NMO_GUID_INIT(0x683925f3, 0x6fdd3f16), "Remove Object From Scene", bb_remove_object_from_scene, NULL,
@@ -469,5 +471,10 @@ nmo_status_t bb_virtools_register_narratives(nmo_engine_t *engine)
     nmo_status_t status = bb_virtools_register_narratives_media(engine);
     if (status == NMO_OK) status = bb_virtools_register_narratives_scripts(engine);
     if (status != NMO_OK) return status;
-    return bb_register_blocks(engine, blocks, sizeof(blocks) / sizeof(blocks[0]));
+    status = bb_register_blocks(engine, blocks, sizeof(blocks) / sizeof(blocks[0]));
+    if (status == NMO_OK) {
+        status = nmo_engine_configure_block_callback(
+            engine, NMO_GUID(0xd0b7adf3u, 0xd3ff3cf6u), 0u, NULL);
+    }
+    return status;
 }
