@@ -281,6 +281,20 @@ NMO_API nmo_status_t nmo_engine_replace_physics_checkpoint_provider(
     const struct nmo_engine_checkpoint_provider *checkpoints);
 #endif
 
+typedef struct nmo_engine_physics_shapes {
+    const nmo_object_id_t *convex;
+    int32_t convex_count;
+    const nmo_engine_physics_ball_t *balls;
+    int32_t ball_count;
+    const nmo_object_id_t *concave;
+    int32_t concave_count;
+} nmo_engine_physics_shapes_t;
+
+/** Install a physical body from resolved shape arrays.
+ * Returns the CK behavior result. The descriptor supplies the body properties and names. */
+NMO_API int nmo_engine_physics_create_body(nmo_engine_t *engine, nmo_engine_physics_object_t desc,
+    const nmo_engine_physics_shapes_t *shapes);
+
 #ifdef __cplusplus
 }
 #endif

@@ -116,20 +116,6 @@ bool nmo_engine_physics_can_physicalize(nmo_engine_t *engine, nmo_object_id_t en
 bool nmo_engine_physics_profile_body_change(nmo_engine_t *engine, nmo_object_id_t entity, bool creating);
 void nmo_engine_physics_remove_body(nmo_engine_t *engine, nmo_object_id_t entity);
 
-typedef struct nmo_engine_physics_shapes {
-    const nmo_object_id_t *convex;
-    int32_t convex_count;
-    const nmo_engine_physics_ball_t *balls;
-    int32_t ball_count;
-    const nmo_object_id_t *concave;
-    int32_t concave_count;
-} nmo_engine_physics_shapes_t;
-
-/** Install a physical body from resolved shape arrays.
- * Returns the CK behavior result. The descriptor supplies the body properties and names. */
-int nmo_engine_physics_create_body(nmo_engine_t *engine, nmo_engine_physics_object_t desc,
-    const nmo_engine_physics_shapes_t *shapes);
-
 /** Wake the body and resolve the referentials before applying the impulse. True completes the pulse. */
 bool nmo_engine_physics_apply_impulse(nmo_engine_t *engine, nmo_object_id_t target,
     const nmo_engine_physics_push_t *input, bool two_points, bool constant);
