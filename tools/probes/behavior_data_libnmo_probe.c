@@ -5,7 +5,7 @@
 #include "object/builtin/nmo_parameteroperation_schemas.h"
 #include "type/nmo_type_guids.h"
 #include "type/nmo_operations.h"
-#include "bb/terratools/terratools.h"
+#include "bb/terratools/interface_manager/interface_manager.h"
 
 static nmo_object_id_t table(engine_fixture_t *f, CK_ARRAYTYPE type, nmo_object_id_t source) {
     nmo_object_id_t id = fixture_create(f, NMO_CID_DATAARRAY, "Table");
@@ -136,7 +136,7 @@ TEST(data_audit, restart_without_game_info) {
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
     bool out = database_ok_calls != 0;
-    bool queued = f.engine->host.messages.count != 0;
+    bool queued = f.engine->host.message_count != 0;
     printf("TT_RESTART_NO_GAMEINFO out=%d queued=%d\n", out, queued);
     fixture_end(&f); ASSERT_TRUE(out && queued);
 }
@@ -151,7 +151,7 @@ TEST(data_audit, read_array_consumes_input) {
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
     nmo_object_id_t io = BLOCK_IN(&f, b, 0);
-    bool active = f.engine->ios.data[eng_map_get(&f.engine->io_map, io)].active;
+    bool active = eng_io_active(f.engine, (uint32_t)eng_map_get(&f.engine->io_map, io));
     printf("TT_READ_ARRAY_INPUT active=%d\n", active);
     fixture_end(&f); ASSERT_FALSE(active);
 }
@@ -166,7 +166,7 @@ TEST(data_audit, task_switch_bool) {
     fixture_commit(&f, NULL);
     ASSERT_EQ(NMO_OK, nmo_engine_start(f.engine, NMO_ENGINE_START_ALL));
     ASSERT_EQ(NMO_OK, nmo_engine_step(f.engine, 16));
-    bool enabled = eng_tt(f.engine)->task_switch;
+    bool enabled = tt_interface_get_task_switch(f.engine);
     printf("TT_TASK_SWITCH_BOOL2 enabled=%d\n", enabled);
     fixture_end(&f); ASSERT_FALSE(enabled);
 }

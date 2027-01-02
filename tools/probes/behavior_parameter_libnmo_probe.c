@@ -18,10 +18,10 @@ static eng_param_t parameter(nmo_engine_t *e, nmo_guid_t g, const void *v, size_
     p.type = g;
     p.type_desc = nmo_type_registry_find_by_guid(e->types, g);
     p.source = p.operation = -1;
-    p.size = (uint32_t)n;
-    p.data = calloc(1, n ? n : 1);
+    p.value.size = (uint32_t)n;
+    p.value.data = eng_storage_calloc(e->world_allocator, 1, n ? n : 1);
     if (n && v)
-        memcpy(p.data, v, n);
+        memcpy(p.value.data, v, n);
     return p;
 }
 static void run(nmo_engine_t *e, const char *name, nmo_guid_t op, nmo_guid_t t1, const void *a,
@@ -29,25 +29,25 @@ static void run(nmo_engine_t *e, const char *name, nmo_guid_t op, nmo_guid_t t1,
 {
     eng_param_t x = parameter(e, t1, a, as), y = parameter(e, t2, b, bs),
                 r = parameter(e, tr, NULL, os);
-    memset(r.data, 0xa5, os);
+    memset(r.value.data, 0xa5, os);
     r.kind = ENG_PARAM_OUTPUT;
     nmo_status_t s = eng_operation_execute(e, op, &x, bs ? &y : NULL, &r, true);
     uint32_t u = 0;
     float f = 0;
-    if (r.size >= 4) {
-        memcpy(&u, r.data, 4);
-        memcpy(&f, r.data, 4);
+    if (r.value.size >= 4) {
+        memcpy(&u, r.value.data, 4);
+        memcpy(&f, r.value.data, 4);
     }
-    printf("%s status=%d size=%u bits=%08x int=%d float=%.9g", name, s, r.size, u, (int32_t)u, f);
-    if (r.size > 4) {
+    printf("%s status=%d size=%u bits=%08x int=%d float=%.9g", name, s, r.value.size, u, (int32_t)u, f);
+    if (r.value.size > 4) {
         printf(" bytes=");
-        for (unsigned i = 0; i < r.size; i++)
-            printf("%02x", r.data[i]);
+        for (unsigned i = 0; i < r.value.size; i++)
+            printf("%02x", r.value.data[i]);
     }
     puts("");
-    free(x.data);
-    free(y.data);
-    free(r.data);
+    eng_storage_free(e->world_allocator, x.value.data);
+    eng_storage_free(e->world_allocator, y.value.data);
+    eng_storage_free(e->world_allocator, r.value.data);
 }
 int main(void)
 {
@@ -103,15 +103,16 @@ int main(void)
     char *angle_text = eng_param_text(e, &angle);
     printf("angle_full_turn_text value=%s\n", angle_text ? angle_text : "<unsupported>");
     free(angle_text);
-    free(angle.data);
+    eng_storage_free(e->world_allocator, angle.value.data);
     float quat[4] = {0};
     eng_param_t quaternion = parameter(e, CKPGUID_QUATERNION, quat, sizeof(quat));
     nmo_status_t text_status = eng_param_set_text(e, &quaternion, "1,2,3");
-    memcpy(quat, quaternion.data, sizeof(quat));
+    memcpy(quat, quaternion.value.data, sizeof(quat));
     printf("quaternion_partial_text status=%d w=%g\n", text_status, quat[3]);
-    free(quaternion.data);
-    e->input.mouse[0] = -5.0f;
-    e->input.mouse[1] = 1000.0f;
+    eng_storage_free(e->world_allocator, quaternion.value.data);
+    nmo_engine_set_mouse_position(e, -5.0f, 1000.0f);
+    nmo_engine_start(e, NMO_ENGINE_START_NONE);
+    nmo_engine_step(e, 16.0f);
     int32_t absolute = 1;
     run(e, "mouse_absolute_no_render_context", NMO_GUID(0x06ea0201, 0x680e3a62), CKPGUID_BOOL,
         &absolute, 4, CKPGUID_NONE, NULL, 0, CKPGUID_2DVECTOR, 8);

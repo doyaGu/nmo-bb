@@ -61,7 +61,7 @@ static void install_scene(engine_fixture_t *f, const nmo_object_id_t *ids,
 }
 
 
-#include "../../src/engine/engine_internal.h"
+#include "engine/engine_internal.h"
 #define NOP NMO_GUID(0x302561c4, 0x0d282980)
 static void setup_scene(engine_fixture_t *f, nmo_object_id_t *a)
 {

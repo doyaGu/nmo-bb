@@ -22,10 +22,10 @@ static eng_param_t parameter(nmo_engine_t *e, const uint32_t g[2], const void *v
     p.type = guid(g);
     p.type_desc = nmo_type_registry_find_by_guid(e->types, p.type);
     p.source = p.operation = -1;
-    p.size = size;
-    p.data = calloc(1, size ? size : 1);
+    p.value.size = size;
+    p.value.data = eng_storage_calloc(e->world_allocator, 1, size ? size : 1);
     if (size && v)
-        memcpy(p.data, v, size);
+        memcpy(p.value.data, v, size);
     return p;
 }
 static void operation(nmo_engine_t *e, const behavior_math_case_t *t)
@@ -33,14 +33,14 @@ static void operation(nmo_engine_t *e, const behavior_math_case_t *t)
     eng_param_t a = parameter(e, t->input1, t->a, t->n1), b = parameter(e, t->input2, t->b, t->n2),
                 r = parameter(e, t->result, NULL, t->result_size);
     r.kind = ENG_PARAM_OUTPUT;
-    memset(r.data, 0xa5, r.size);
+    memset(r.value.data, 0xa5, r.value.size);
     int s = eng_operation_execute(e, guid(t->op), &a, t->n2 ? &b : NULL, &r, false);
-    dump(t->name, s, r.data, r.size);
-    free(a.data);
-    free(b.data);
-    free(r.data);
+    dump(t->name, s, r.value.data, r.value.size);
+    eng_storage_free(e->world_allocator, a.value.data);
+    eng_storage_free(e->world_allocator, b.value.data);
+    eng_storage_free(e->world_allocator, r.value.data);
 }
-static void curve_samples(const char *prefix, const void *curve, unsigned size)
+static void curve_samples(nmo_allocator_t *scratch, const char *prefix, const void *curve, unsigned size)
 {
     const float xs[] = {0, .1f, .2f, .3f, .4f, .5f, .75f, .9f, 1};
     char name[128];
@@ -56,12 +56,12 @@ static void curve_samples(const char *prefix, const void *curve, unsigned size)
     const float ts[] = {0, .25f, .5f, 1};
     for (unsigned i = 0; i < 4; i++) {
         float p[2] = {-9, -9};
-        ok = eng_curve2d_pos(curve, size, ts[i], p);
+        ok = eng_curve2d_pos(scratch, curve, size, ts[i], p);
         snprintf(name, sizeof(name), "%s_pos_%u", prefix, i);
         dump(name, ok ? 0 : 1, p, 8);
     }
 }
-static bool mixed_curve(uint8_t **data, uint32_t *size)
+static bool mixed_curve(nmo_allocator_t *storage, uint8_t **data, uint32_t *size)
 {
     nmo_arena_t *arena = nmo_arena_create(NULL, 4096);
     nmo_chunk_t *inner = nmo_chunk_create(arena), *outer = nmo_chunk_create(arena);
@@ -87,7 +87,7 @@ static bool mixed_curve(uint8_t **data, uint32_t *size)
     nmo_parameter_state_t state = {0};
     state.mode = CKPARAM_MODE_SUBCHUNK;
     state.subchunk = outer;
-    bool ok = eng_curve_value(NULL, &state, data, size);
+    bool ok = eng_curve_value(storage, &state, data, size);
     nmo_arena_destroy(arena);
     return ok;
 }
@@ -179,17 +179,17 @@ int main(void)
         operation(f.engine, &behavior_math_cases[i]);
     uint8_t *data = NULL;
     uint32_t size = 0;
-    if (!eng_curve_value(NULL, NULL, &data, &size))
+    if (!eng_curve_value(f.engine->host_allocator, NULL, &data, &size))
         return 2;
-    curve_samples("curve_default", data, size);
-    free(data);
-    if (!mixed_curve(&data, &size))
+    curve_samples(f.engine->host_allocator, "curve_default", data, size);
+    eng_storage_free(f.engine->host_allocator, data);
+    if (!mixed_curve(f.engine->host_allocator, &data, &size))
         return 3;
-    curve_samples("curve_mixed", data, size);
-    free(data);
+    curve_samples(f.engine->host_allocator, "curve_mixed", data, size);
+    eng_storage_free(f.engine->host_allocator, data);
     fixture_end(&f);
     eng_vector_t magnitude_sample = {1.0e20f, 1.0e20f, 1.0e20f};
-    float magnitude_result = eng_vector_magnitude_rounded_square(&magnitude_sample);
+    float magnitude_result = nmo_vector_magnitude(&magnitude_sample);
     dump("free_magnitude_large", 0, &magnitude_result, 4);
     bb_samples();
     bb_read_order();

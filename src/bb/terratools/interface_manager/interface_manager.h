@@ -34,6 +34,7 @@ nmo_status_t tt_game_info_registry_key(const nmo_engine_t *runtime, const char *
                                        char *out, size_t size);
 nmo_status_t tt_interface_load_cmo_request(nmo_engine_t *runtime, const char *name);
 void tt_interface_set_task_switch(nmo_engine_t *runtime, bool enabled);
+bool tt_interface_get_task_switch(const nmo_engine_t *runtime);
 void tt_interface_set_rookie_flag(nmo_engine_t *runtime, bool enabled);
 bool tt_interface_get_rookie_flag(const nmo_engine_t *runtime);
 nmo_status_t tt_interface_install_array_entry(nmo_engine_t *runtime, nmo_object_id_t array,

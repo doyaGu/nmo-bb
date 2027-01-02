@@ -1,9 +1,8 @@
 /* Bounded sampler of actual private collision helpers, not a conformance test.
- * Compile in an external directory. Renaming the public registration avoids
- * replacing the engine's normal provider while exposing this TU's static helpers. */
-#define eng_register_collisions behavior_collision_probe_unused_register
-#include "../../src/bb/virtools/collisions.c"
-#undef eng_register_collisions
+ * Compile in an external directory against the engine's collision geometry and
+ * motion TUs to expose their static helpers without altering public APIs. */
+#include "engine/motion/collision/geometry.c"
+#include "engine/motion/collision/motion.c"
 #include "behavior_collision_cases.h"
 #include <stdio.h>
 int main(void)
@@ -27,7 +26,7 @@ int main(void)
         const behavior_segment_case_t *s = &behavior_segment_cases[i];
         eng_vector_t o0 = {s->o0[0], s->o0[1], s->o0[2]}, d0 = {s->d0[0], s->d0[1], s->d0[2]};
         eng_vector_t o1 = {s->o1[0], s->o1[1], s->o1[2]}, d1 = {s->d1[0], s->d1[1], s->d1[2]};
-        float value = segment_segment_square_distance(o0, d0, o1, d1);
+        float value = eng_collision_segment_segment_square_distance(o0, d0, o1, d1);
         uint32_t bits;
         memcpy(&bits, &value, 4);
         printf("%s bits=%08x\n", s->name, bits);

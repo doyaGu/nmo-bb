@@ -1,12 +1,95 @@
 cmake_minimum_required(VERSION 3.16)
 project(BehaviorSemanticAudit LANGUAGES C CXX)
 
-get_filename_component(audit_repo "${CMAKE_CURRENT_LIST_DIR}/../.." REALPATH)
-get_filename_component(audit_binary "${CMAKE_BINARY_DIR}" REALPATH)
-file(RELATIVE_PATH audit_build_relative "${audit_repo}" "${audit_binary}")
-if(NOT IS_ABSOLUTE "${audit_build_relative}" AND NOT audit_build_relative MATCHES "^\\.\\.(/|$)")
-    message(FATAL_ERROR "Configure this audit probe outside the source repository")
+get_filename_component(audit_bb_repo "${CMAKE_CURRENT_LIST_DIR}/../.." REALPATH)
+set(NMO_ENGINE_SOURCE "" CACHE PATH "nmo-engine source tree (defaults to ../nmo-engine)")
+set(NMO_LIBNMO_SOURCE_DIR "" CACHE PATH "libnmo source tree (defaults to ../libnmo)")
+if(NMO_ENGINE_SOURCE)
+    get_filename_component(audit_engine_repo "${NMO_ENGINE_SOURCE}" REALPATH)
+else()
+    get_filename_component(audit_engine_repo "${audit_bb_repo}/../nmo-engine" REALPATH)
 endif()
+if(NMO_LIBNMO_SOURCE_DIR)
+    get_filename_component(audit_libnmo_repo "${NMO_LIBNMO_SOURCE_DIR}" REALPATH)
+else()
+    get_filename_component(audit_libnmo_repo "${audit_bb_repo}/../libnmo" REALPATH)
+endif()
+
+get_filename_component(audit_binary "${CMAKE_BINARY_DIR}" REALPATH)
+foreach(repo IN ITEMS "${audit_bb_repo}" "${audit_engine_repo}" "${audit_libnmo_repo}")
+    if(EXISTS "${repo}")
+        file(RELATIVE_PATH audit_build_relative "${repo}" "${audit_binary}")
+        if(NOT IS_ABSOLUTE "${audit_build_relative}" AND NOT audit_build_relative MATCHES "^\\.\\.(/|$)")
+            message(FATAL_ERROR "Configure this audit probe outside the source repositories")
+        endif()
+    endif()
+endforeach()
+
+if(NOT NEMO2_SOURCE_DIR AND NOT LIBNMO_AUDIT_BUILD_DIR)
+    message(FATAL_ERROR "Set NEMO2_SOURCE_DIR and/or LIBNMO_AUDIT_BUILD_DIR")
+endif()
+
+function(audit_resolve_library out_var base_dir lib_file)
+    foreach(subdir IN LISTS ARGN)
+        if(subdir STREQUAL ".")
+            set(candidate "${base_dir}/${lib_file}")
+        else()
+            set(candidate "${base_dir}/${subdir}/${lib_file}")
+        endif()
+        if(EXISTS "${candidate}")
+            set(${out_var} "${candidate}" PARENT_SCOPE)
+            return()
+        endif()
+    endforeach()
+    message(FATAL_ERROR "Could not locate ${lib_file} under ${base_dir} (searched: ${ARGN})")
+endfunction()
+
+function(audit_read_build_flags build_dir out_defs out_flags out_libs)
+    load_cache("${build_dir}" READ_WITH_PREFIX audit_cfg_
+        CMAKE_BUILD_TYPE
+        NMO_ENABLE_SANITIZERS
+        NMO_SANITIZERS_AVAILABLE
+        NMO_BUILD_FUZZERS
+        NMO_USE_MPG123
+        NMO_MPG123_LIBRARY
+        NMO_ENABLE_CHECKPOINTS
+        NMO_COW_ENABLED
+        NMO_ENGINE_GUARD_DOCUMENTS
+        NMO_ENABLE_X87_EMULATION)
+    set(defs "")
+    set(flags "")
+    set(libs "")
+    if(audit_cfg_NMO_ENABLE_CHECKPOINTS)
+        list(APPEND defs NMO_HAS_CHECKPOINTS=1)
+    endif()
+    if(audit_cfg_NMO_COW_ENABLED)
+        list(APPEND defs NMO_COW_ENABLED=1)
+    endif()
+    if(audit_cfg_NMO_ENGINE_GUARD_DOCUMENTS)
+        list(APPEND defs NMO_ENGINE_GUARD_DOCUMENTS=1)
+    endif()
+    if(audit_cfg_NMO_ENABLE_X87_EMULATION)
+        list(APPEND defs NMO_ENABLE_X87_EMULATION=1)
+    endif()
+    if(NOT MSVC AND (audit_cfg_NMO_BUILD_FUZZERS OR
+       (audit_cfg_CMAKE_BUILD_TYPE STREQUAL "Debug" AND
+        audit_cfg_NMO_ENABLE_SANITIZERS AND audit_cfg_NMO_SANITIZERS_AVAILABLE)))
+        list(APPEND flags -fsanitize=address -fsanitize=undefined)
+    endif()
+    if(audit_cfg_NMO_USE_MPG123 AND audit_cfg_NMO_MPG123_LIBRARY AND EXISTS "${audit_cfg_NMO_MPG123_LIBRARY}")
+        list(APPEND libs "${audit_cfg_NMO_MPG123_LIBRARY}")
+    endif()
+    if(APPLE)
+        list(APPEND libs "-framework CoreFoundation")
+    endif()
+    set(${out_defs} "${defs}" PARENT_SCOPE)
+    set(${out_flags} "${flags}" PARENT_SCOPE)
+    set(${out_libs} "${libs}" PARENT_SCOPE)
+endfunction()
+
+enable_testing()
+
+if(NEMO2_SOURCE_DIR)
 if(NOT EXISTS "${NEMO2_SOURCE_DIR}/Source/CK2/CMakeLists.txt")
     message(FATAL_ERROR "Set NEMO2_SOURCE_DIR to the NeMo2 checkout")
 endif()
@@ -29,7 +112,6 @@ add_executable(behavior_nemo2_probe behavior_nemo2_probe.cpp
 target_compile_features(behavior_nemo2_probe PRIVATE cxx_std_17)
 target_compile_definitions(behavior_nemo2_probe PRIVATE CK_LIB)
 target_link_libraries(behavior_nemo2_probe PRIVATE CK2Static)
-enable_testing()
 add_test(NAME behavior_nemo2_probe COMMAND behavior_nemo2_probe)
 
 if(NEMO2_SHARED_AUDIT_BUILD_DIR AND NOT WIN32)
@@ -52,7 +134,9 @@ if(NEMO2_SHARED_AUDIT_BUILD_DIR AND NOT WIN32)
         "${nemo2_shared_lib}/${CMAKE_SHARED_LIBRARY_PREFIX}SdlSoundManager${CMAKE_SHARED_LIBRARY_SUFFIX}")
     if(NMO_CK2_BRIDGE_AUDIT_BUILD_DIR)
         find_package(Threads REQUIRED)
+        find_package(ZLIB REQUIRED)
         load_cache("${NMO_CK2_BRIDGE_AUDIT_BUILD_DIR}" READ_WITH_PREFIX host_ NMO_BUILD_SHARED)
+        audit_read_build_flags("${NMO_CK2_BRIDGE_AUDIT_BUILD_DIR}" host_defs host_flags host_extra_libs)
         if(host_NMO_BUILD_SHARED)
             set(host_prefix "${CMAKE_SHARED_LIBRARY_PREFIX}")
             set(host_suffix "${CMAKE_SHARED_LIBRARY_SUFFIX}")
@@ -60,16 +144,24 @@ if(NEMO2_SHARED_AUDIT_BUILD_DIR AND NOT WIN32)
         else()
             set(host_prefix "${CMAKE_STATIC_LIBRARY_PREFIX}")
             set(host_suffix "${CMAKE_STATIC_LIBRARY_SUFFIX}")
-            set(host_engine "${NMO_CK2_BRIDGE_AUDIT_BUILD_DIR}/src/engine/${host_prefix}nmo_engine${host_suffix}")
+            audit_resolve_library(host_engine "${NMO_CK2_BRIDGE_AUDIT_BUILD_DIR}"
+                "${host_prefix}nmo_engine${host_suffix}" "nmo-engine/src/engine" "src/engine")
         endif()
-        set(ck2_bridge "${NMO_CK2_BRIDGE_AUDIT_BUILD_DIR}/src/ck2_bridge/${host_prefix}nmo_ck2_bridge${host_suffix}")
+        audit_resolve_library(ck2_bridge "${NMO_CK2_BRIDGE_AUDIT_BUILD_DIR}"
+            "${host_prefix}nmo_ck2_bridge${host_suffix}" "nmo-engine/src/ck2_bridge" "src/ck2_bridge")
+        audit_resolve_library(host_nmo "${NMO_CK2_BRIDGE_AUDIT_BUILD_DIR}"
+            "${host_prefix}nmo${host_suffix}" "libnmo" ".")
         add_executable(behavior_ck2_host_bridge_probe behavior_ck2_host_bridge_probe.cpp)
         target_compile_features(behavior_ck2_host_bridge_probe PRIVATE cxx_std_17)
-        target_include_directories(behavior_ck2_host_bridge_probe PRIVATE "${audit_repo}/include"
+        target_compile_definitions(behavior_ck2_host_bridge_probe PRIVATE ${host_defs})
+        target_compile_options(behavior_ck2_host_bridge_probe PRIVATE ${host_flags})
+        target_link_options(behavior_ck2_host_bridge_probe PRIVATE ${host_flags})
+        target_include_directories(behavior_ck2_host_bridge_probe PRIVATE
+            "${audit_engine_repo}/include" "${audit_libnmo_repo}/include"
             "${NEMO2_SOURCE_DIR}/Source/CK2/include" "${NEMO2_SOURCE_DIR}/Source/VxMath/include")
         target_link_libraries(behavior_ck2_host_bridge_probe PRIVATE "${ck2_bridge}"
-            ${host_engine} "${NMO_CK2_BRIDGE_AUDIT_BUILD_DIR}/${host_prefix}nmo${host_suffix}"
-            "${nemo2_shared_ck2}" "${nemo2_shared_vxmath}" Threads::Threads m ${CMAKE_DL_LIBS})
+            ${host_engine} "${host_nmo}" ${host_extra_libs}
+            "${nemo2_shared_ck2}" "${nemo2_shared_vxmath}" ZLIB::ZLIB Threads::Threads m ${CMAKE_DL_LIBS})
         add_test(NAME behavior_ck2_host_bridge_probe COMMAND "${CMAKE_COMMAND}" -E env
             "NMO_CK2_PROBE_TRACE=${CMAKE_CURRENT_BINARY_DIR}/ck2-host-bridge.trace"
             "$<TARGET_FILE:behavior_ck2_host_bridge_probe>"
@@ -78,17 +170,25 @@ if(NEMO2_SHARED_AUDIT_BUILD_DIR AND NOT WIN32)
             "${CMAKE_CURRENT_BINARY_DIR}/ck2-host-bridge.trace")
     endif()
     if(LIBNMO_AUDIT_BUILD_DIR)
+        find_package(Threads REQUIRED)
+        find_package(ZLIB REQUIRED)
+        audit_read_build_flags("${LIBNMO_AUDIT_BUILD_DIR}" abi_defs abi_flags abi_extra_libs)
+        audit_resolve_library(abi_lib_nmo "${LIBNMO_AUDIT_BUILD_DIR}"
+            "${CMAKE_STATIC_LIBRARY_PREFIX}nmo${CMAKE_STATIC_LIBRARY_SUFFIX}" "libnmo" ".")
         add_library(behavior_ck2_abi_audit_bridge SHARED behavior_ck2_abi_audit_bridge.cpp)
         target_compile_features(behavior_ck2_abi_audit_bridge PRIVATE cxx_std_20)
-        target_include_directories(behavior_ck2_abi_audit_bridge PRIVATE "${audit_repo}/include"
+        target_include_directories(behavior_ck2_abi_audit_bridge PRIVATE "${audit_libnmo_repo}/include"
             "${NEMO2_SOURCE_DIR}/Source/CK2/include" "${NEMO2_SOURCE_DIR}/Source/VxMath/include")
         target_link_libraries(behavior_ck2_abi_audit_bridge PRIVATE "${nemo2_shared_ck2}" "${nemo2_shared_vxmath}")
         add_executable(behavior_ck2_abi_libnmo_probe behavior_ck2_abi_libnmo_probe.c)
         target_compile_features(behavior_ck2_abi_libnmo_probe PRIVATE c_std_17)
-        target_include_directories(behavior_ck2_abi_libnmo_probe PRIVATE "${audit_repo}/include")
+        target_compile_definitions(behavior_ck2_abi_libnmo_probe PRIVATE ${abi_defs})
+        target_compile_options(behavior_ck2_abi_libnmo_probe PRIVATE ${abi_flags})
+        target_link_options(behavior_ck2_abi_libnmo_probe PRIVATE ${abi_flags})
+        target_include_directories(behavior_ck2_abi_libnmo_probe PRIVATE
+            "${audit_libnmo_repo}/include" "${audit_libnmo_repo}/src")
         target_link_libraries(behavior_ck2_abi_libnmo_probe PRIVATE
-            "${LIBNMO_AUDIT_BUILD_DIR}/${CMAKE_STATIC_LIBRARY_PREFIX}nmo${CMAKE_STATIC_LIBRARY_SUFFIX}"
-            m ${CMAKE_DL_LIBS})
+            "${abi_lib_nmo}" ${abi_extra_libs} ZLIB::ZLIB Threads::Threads m ${CMAKE_DL_LIBS})
         add_test(NAME behavior_ck2_abi_libnmo_probe COMMAND "${CMAKE_COMMAND}" -E env
             "NMO_CK2_AUDIT_PLUGIN=$<TARGET_FILE:behavior_audit_manager_plugin>"
             "$<TARGET_FILE:behavior_ck2_abi_libnmo_probe>"
@@ -272,22 +372,59 @@ if(NEMO2_RENDER_AUDIT_BUILD_DIR)
         CK2Static)
     add_test(NAME behavior_grid_gravity_nemo2_probe COMMAND behavior_grid_gravity_nemo2_probe)
 endif()
+endif()
 
 # Optional manual libnmo acceptance probes. These intentionally remain red
 # until the ledger items are fixed; none is registered with CTest.
 if(LIBNMO_AUDIT_BUILD_DIR)
+    if(NOT EXISTS "${audit_engine_repo}/src/engine/kernel/object/param.c")
+        message(FATAL_ERROR "Set NMO_ENGINE_SOURCE to the nmo-engine checkout")
+    endif()
+    if(NOT EXISTS "${audit_libnmo_repo}/include/nmo.h")
+        message(FATAL_ERROR "Set NMO_LIBNMO_SOURCE_DIR to the libnmo checkout")
+    endif()
+    find_package(Threads REQUIRED)
     find_package(ZLIB REQUIRED)
+    audit_read_build_flags("${LIBNMO_AUDIT_BUILD_DIR}" audit_defs audit_flags audit_extra_libs)
     set(audit_archive "${CMAKE_STATIC_LIBRARY_PREFIX}")
     set(audit_suffix "${CMAKE_STATIC_LIBRARY_SUFFIX}")
+    audit_resolve_library(audit_lib_nmo "${LIBNMO_AUDIT_BUILD_DIR}"
+        "${audit_archive}nmo${audit_suffix}" "libnmo" ".")
+    audit_resolve_library(audit_lib_nmo_edit "${LIBNMO_AUDIT_BUILD_DIR}"
+        "${audit_archive}nmo_edit${audit_suffix}" "libnmo/src/edit" "src/edit")
+    audit_resolve_library(audit_lib_test_framework "${LIBNMO_AUDIT_BUILD_DIR}"
+        "${audit_archive}test_framework${audit_suffix}" "libnmo/tests/support" "tests/support" "tests")
+    audit_resolve_library(audit_lib_nmo_engine "${LIBNMO_AUDIT_BUILD_DIR}"
+        "${audit_archive}nmo_engine${audit_suffix}" "nmo-engine/src/engine" "src/engine")
+    audit_resolve_library(audit_lib_nmo_bb_virtools "${LIBNMO_AUDIT_BUILD_DIR}"
+        "${audit_archive}nmo_bb_virtools${audit_suffix}" "src/bb")
+    audit_resolve_library(audit_lib_nmo_bb_physics "${LIBNMO_AUDIT_BUILD_DIR}"
+        "${audit_archive}nmo_bb_physics${audit_suffix}" "src/bb")
+    audit_resolve_library(audit_lib_nmo_bb_terratools "${LIBNMO_AUDIT_BUILD_DIR}"
+        "${audit_archive}nmo_bb_terratools${audit_suffix}" "src/bb")
+
+    set(audit_miniz_export_dirs "")
+    foreach(miniz_dir IN ITEMS "${LIBNMO_AUDIT_BUILD_DIR}/libnmo/deps/miniz" "${LIBNMO_AUDIT_BUILD_DIR}/deps/miniz")
+        if(EXISTS "${miniz_dir}")
+            list(APPEND audit_miniz_export_dirs "${miniz_dir}")
+        endif()
+    endforeach()
+
     add_executable(behavior_kernel_libnmo_probe behavior_kernel_libnmo_probe.c
-        "${audit_repo}/src/engine/kernel/object/param.c")
-    target_compile_definitions(behavior_kernel_libnmo_probe PRIVATE NMO_KERNEL_PROBE_COPIES)
+        "${audit_engine_repo}/src/engine/kernel/object/param.c")
+    target_compile_definitions(behavior_kernel_libnmo_probe PRIVATE NMO_KERNEL_PROBE_COPIES ${audit_defs})
+    target_compile_options(behavior_kernel_libnmo_probe PRIVATE ${audit_flags})
+    target_link_options(behavior_kernel_libnmo_probe PRIVATE ${audit_flags})
     target_compile_features(behavior_kernel_libnmo_probe PRIVATE c_std_17)
-    target_include_directories(behavior_kernel_libnmo_probe PRIVATE "${audit_repo}/include" "${audit_repo}/src")
+    target_include_directories(behavior_kernel_libnmo_probe PRIVATE
+        "${audit_bb_repo}/include"
+        "${audit_engine_repo}/include" "${audit_engine_repo}/src"
+        "${audit_libnmo_repo}/include" "${audit_libnmo_repo}/src")
     target_link_libraries(behavior_kernel_libnmo_probe PRIVATE
-        "${LIBNMO_AUDIT_BUILD_DIR}/src/bb/${audit_archive}nmo_bb_virtools${audit_suffix}"
-        "${LIBNMO_AUDIT_BUILD_DIR}/src/engine/${audit_archive}nmo_engine${audit_suffix}"
-        "${LIBNMO_AUDIT_BUILD_DIR}/${audit_archive}nmo${audit_suffix}" ZLIB::ZLIB)
+        "${audit_lib_nmo_bb_virtools}"
+        "${audit_lib_nmo_engine}"
+        "${audit_lib_nmo}"
+        ${audit_extra_libs} Threads::Threads ZLIB::ZLIB)
     if(UNIX)
         target_link_libraries(behavior_kernel_libnmo_probe PRIVATE m)
     endif()
@@ -295,22 +432,26 @@ if(LIBNMO_AUDIT_BUILD_DIR)
         add_executable(behavior_${probe}_libnmo_probe behavior_${probe}_libnmo_probe.c)
         target_compile_features(behavior_${probe}_libnmo_probe PRIVATE c_std_17)
         target_include_directories(behavior_${probe}_libnmo_probe PRIVATE
-            "${audit_repo}/include" "${audit_repo}/src" "${audit_repo}/tests"
-            "${audit_repo}/tests/support" "${audit_repo}/tests/engine/support"
-            "${audit_repo}/tests/bb/support" "${audit_repo}/deps/miniz"
-            "${LIBNMO_AUDIT_BUILD_DIR}/deps/miniz")
+            "${audit_bb_repo}/include" "${audit_bb_repo}/src" "${audit_bb_repo}/tests/bb/support"
+            "${audit_engine_repo}/include" "${audit_engine_repo}/src" "${audit_engine_repo}/tests/engine/support"
+            "${audit_libnmo_repo}/include" "${audit_libnmo_repo}/src" "${audit_libnmo_repo}/tests"
+            "${audit_libnmo_repo}/tests/support" "${audit_libnmo_repo}/deps/miniz"
+            ${audit_miniz_export_dirs})
         target_compile_definitions(behavior_${probe}_libnmo_probe PRIVATE
-            NMO_TEST_DATA_DIR="${audit_repo}/data"
+            ${audit_defs}
+            NMO_TEST_DATA_DIR="${audit_libnmo_repo}/data"
             NMO_TEST_SCRATCH_DIR="${CMAKE_CURRENT_BINARY_DIR}/libnmo-scratch")
+        target_compile_options(behavior_${probe}_libnmo_probe PRIVATE ${audit_flags})
+        target_link_options(behavior_${probe}_libnmo_probe PRIVATE ${audit_flags})
         target_link_libraries(behavior_${probe}_libnmo_probe PRIVATE
-            "${LIBNMO_AUDIT_BUILD_DIR}/tests/${audit_archive}test_framework${audit_suffix}"
-            "${LIBNMO_AUDIT_BUILD_DIR}/src/bb/${audit_archive}nmo_bb_virtools${audit_suffix}"
-            "${LIBNMO_AUDIT_BUILD_DIR}/src/bb/${audit_archive}nmo_bb_physics${audit_suffix}"
-            "${LIBNMO_AUDIT_BUILD_DIR}/src/bb/${audit_archive}nmo_bb_terratools${audit_suffix}"
-            "${LIBNMO_AUDIT_BUILD_DIR}/src/engine/${audit_archive}nmo_engine${audit_suffix}"
-            "${LIBNMO_AUDIT_BUILD_DIR}/src/edit/${audit_archive}nmo_edit${audit_suffix}"
-            "${LIBNMO_AUDIT_BUILD_DIR}/${audit_archive}nmo${audit_suffix}"
-            ZLIB::ZLIB)
+            "${audit_lib_test_framework}"
+            "${audit_lib_nmo_bb_virtools}"
+            "${audit_lib_nmo_bb_physics}"
+            "${audit_lib_nmo_bb_terratools}"
+            "${audit_lib_nmo_engine}"
+            "${audit_lib_nmo_edit}"
+            "${audit_lib_nmo}"
+            ${audit_extra_libs} Threads::Threads ZLIB::ZLIB)
         if(UNIX)
             target_link_libraries(behavior_${probe}_libnmo_probe PRIVATE m)
         endif()

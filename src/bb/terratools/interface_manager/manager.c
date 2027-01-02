@@ -190,6 +190,12 @@ void tt_interface_set_task_switch(nmo_engine_t *runtime, bool enabled)
     }
 }
 
+bool tt_interface_get_task_switch(const nmo_engine_t *runtime)
+{
+    const tt_interface_state_t *state = active_interface_state(runtime);
+    return state != NULL && state->task_switch;
+}
+
 void tt_interface_set_rookie_flag(nmo_engine_t *runtime, bool enabled)
 {
     tt_interface_state_t *state = active_interface_state(runtime);

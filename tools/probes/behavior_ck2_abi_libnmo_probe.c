@@ -2,8 +2,8 @@
 #include "format/nmo_manager.h"
 #include "format/nmo_manager_registry.h"
 #include "object/nmo_context.h"
-#include "../../src/document/nmo_runtime_kernel.h"
-#include "../../src/document/document_internal.h"
+#include "document/nmo_runtime_kernel.h"
+#include "document/document_internal.h"
 
 #include <stdio.h>
 

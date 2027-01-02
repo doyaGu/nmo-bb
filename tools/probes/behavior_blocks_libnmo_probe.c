@@ -3,11 +3,11 @@
  * Build out of tree with the same libraries as tests/bb/unit/test_bb.
  */
 #include "bb_fixture.h"
-#include "engine/nmo_engine_block.h"
+#include "engine/sdk/nmo_engine_block.h"
 #include "object/builtin/nmo_parameteroperation_schemas.h"
 #include "type/nmo_operations.h"
 #include "type/nmo_type_guids.h"
-#include "../../src/engine/engine_internal.h"
+#include "engine/engine_internal.h"
 
 static int observed_outputs;
 static int observe_shape(nmo_engine_block_t *b)

@@ -4,7 +4,7 @@
 #include "engine/nmo_engine_render.h"
 #include "object/builtin/nmo_mesh_schemas.h"
 #include "object/builtin/nmo_material_schemas.h"
-#include "../../src/engine/engine_internal.h"
+#include "engine/engine_internal.h"
 
 static nmo_object_id_t copied(engine_fixture_t *f,nmo_object_id_t id) {
     nmo_object_id_t result=0;
@@ -14,7 +14,7 @@ static nmo_object_id_t copied(engine_fixture_t *f,nmo_object_id_t id) {
 TEST(render_resource, material_copy_keeps_live_diffuse) {
     engine_fixture_t f;fixture_begin(&f);
     nmo_object_id_t id=fixture_create(&f,NMO_CID_MATERIAL,"Material");fixture_commit(&f,NULL);
-    eng_material_t *m=eng_material(f.engine,id);ASSERT_NOT_NULL(m);m->desc.diffuse[0]=0.125f;
+    nmo_material_state_t *m=eng_material_mut(f.engine,id);ASSERT_NOT_NULL(m);m->diffuse.r=0.125f;
     nmo_object_id_t copy=copied(&f,id);ASSERT_TRUE(copy!=0);
     nmo_engine_material_t d;ASSERT_TRUE(nmo_engine_material(f.engine,copy,&d));
     float value=d.diffuse[0];printf("COPY material diffuse=%g expected=0.125\n",value);
@@ -23,16 +23,16 @@ TEST(render_resource, material_copy_keeps_live_diffuse) {
 TEST(render_resource, light_copy_keeps_live_range) {
     engine_fixture_t f;fixture_begin(&f);
     nmo_object_id_t id=fixture_create(&f,NMO_CID_LIGHT,"Light");fixture_commit(&f,NULL);
-    eng_light_t *l=eng_light(f.engine,id);ASSERT_NOT_NULL(l);l->range=123;
+    nmo_light_state_t *l=engine_state_mut(f.engine,id);ASSERT_NOT_NULL(l);l->light_data.range=123;
     nmo_object_id_t copy=copied(&f,id);ASSERT_TRUE(copy!=0);
-    eng_light_t *d=eng_light(f.engine,copy);ASSERT_NOT_NULL(d);float value=d->range;
+    const nmo_light_state_t *d=eng_light(f.engine,copy);ASSERT_NOT_NULL(d);float value=d->light_data.range;
     printf("COPY light range=%g expected=123\n",value);fixture_end(&f);ASSERT_FLOAT_EQ(123,value,0.00001f);
 }
 TEST(render_resource, mesh_copy_keeps_live_vertices) {
     engine_fixture_t f;fixture_begin(&f);fixture_commit(&f,NULL);
     nmo_mesh_state_t *state=NULL;
     nmo_object_id_t id=eng_create_mesh(f.engine,"Mesh",1,0,&state);ASSERT_TRUE(id!=0);
-    eng_mesh_copy_t *m=eng_mesh_copy(f.engine,id);ASSERT_NOT_NULL(m);m->vertices[0].position.x=23;
+    eng_mesh_handle_t *m=eng_mesh_handle(f.engine,id);ASSERT_NOT_NULL(m);m->vertices[0].position.x=23;
     eng_mesh_vertices_moved(f.engine,m,false);
     nmo_object_id_t copy=copied(&f,id);ASSERT_TRUE(copy!=0);
     nmo_engine_mesh_t d={0};ASSERT_TRUE(nmo_engine_mesh(f.engine,copy,&d));ASSERT_NOT_NULL(d.vertices);
@@ -54,7 +54,7 @@ TEST(render_resource, entity2d_copy_keeps_live_position) {
     nmo_object_id_t id=fixture_create(&f,NMO_CID_2DENTITY,"Quad");fixture_commit(&f,NULL);
     ASSERT_TRUE(eng_2d_set_position(f.engine,id,23,41,false,false,0));
     nmo_object_id_t copy=copied(&f,id);ASSERT_TRUE(copy!=0);
-    eng_2d_t *q=eng_2d_entity(f.engine,copy);ASSERT_NOT_NULL(q);float value=q->rect.left;
+    const nmo_2dentity_state_t *q=eng_2d(f.engine,copy);ASSERT_NOT_NULL(q);float value=q->rect.left;
     printf("COPY 2d x=%g expected=23\n",value);fixture_end(&f);ASSERT_FLOAT_EQ(23,value,0.00001f);
 }
 TEST(render_resource, object_copy_keeps_live_visibility) {
@@ -68,7 +68,7 @@ TEST(render_resource, entity2d_state_restores_position) {
     nmo_object_id_t id=fixture_create(&f,NMO_CID_2DENTITY,"Quad");fixture_commit(&f,NULL);
     ASSERT_TRUE(eng_2d_set_position(f.engine,id,23,41,false,false,0));uint32_t state=eng_save_state(f.engine,id,0);
     ASSERT_TRUE(state!=0);ASSERT_TRUE(eng_2d_set_position(f.engine,id,91,41,false,false,0));ASSERT_TRUE(eng_read_state(f.engine,id,state));
-    float value=eng_2d_entity(f.engine,id)->rect.left;printf("STATE 2d x=%g expected=23\n",value);
+    float value=eng_2d(f.engine,id)->rect.left;printf("STATE 2d x=%g expected=23\n",value);
     fixture_end(&f);ASSERT_FLOAT_EQ(23,value,0.00001f);
 }
 TEST(render_resource, animation_state_restores_clock) {
@@ -82,7 +82,7 @@ TEST(render_resource, animation_state_restores_clock) {
 TEST(render_resource, material_delete_clears_cached_texture) {
     engine_fixture_t f;fixture_begin(&f);
     nmo_object_id_t id=fixture_create(&f,NMO_CID_MATERIAL,"Material"),tex=fixture_create(&f,NMO_CID_TEXTURE,"Texture");fixture_commit(&f,NULL);
-    eng_material_t *m=eng_material(f.engine,id);ASSERT_NOT_NULL(m);m->desc.texture=tex;nmo_engine_destroy_object(f.engine,tex);
+    ASSERT_TRUE(eng_material_set_texture(f.engine,id,tex));nmo_engine_destroy_object(f.engine,tex);
     nmo_engine_material_t d;ASSERT_TRUE(nmo_engine_material(f.engine,id,&d));nmo_object_id_t value=d.texture;
     printf("DELETE texture material-ref=%u expected=0\n",value);fixture_end(&f);ASSERT_EQ(0,value);
 }
@@ -90,8 +90,8 @@ TEST(render_resource, entity2d_copy_includes_children) {
     engine_fixture_t f;fixture_begin(&f);
     nmo_object_id_t id=fixture_create(&f,NMO_CID_2DENTITY,"Parent"),child=fixture_create(&f,NMO_CID_2DENTITY,"Child");fixture_commit(&f,NULL);
     ASSERT_TRUE(eng_2d_set_parent(f.engine,child,id));nmo_object_id_t copy=copied(&f,id);ASSERT_TRUE(copy!=0);
-    eng_load_2d_entities(f.engine);int children=0;
-    for(size_t i=0;i<f.engine->render.entities_2d.count;i++)if(f.engine->render.entities_2d.data[i].parent==copy)children++;
+    nmo_object_id_t *child_ids=NULL;int children=(int)eng_2d_children(f.engine,copy,&child_ids);
+    eng_storage_free(f.engine->host_allocator,child_ids);
     printf("COPY 2d children=%d expected=1\n",children);fixture_end(&f);ASSERT_EQ(1,children);
 }
 TEST(render_resource, disabled_texture_dependency_keeps_original_reference) {
@@ -108,7 +108,7 @@ TEST(render_resource, deleted_quad_reparents_surviving_child) {
     engine_fixture_t f;fixture_begin(&f);
     nmo_object_id_t root=fixture_create(&f,NMO_CID_2DENTITY,"Root"),parent=fixture_create(&f,NMO_CID_2DENTITY,"Parent"),child=fixture_create(&f,NMO_CID_2DENTITY,"Child");fixture_commit(&f,NULL);
     ASSERT_TRUE(eng_2d_set_parent(f.engine,parent,root));ASSERT_TRUE(eng_2d_set_parent(f.engine,child,parent));
-    nmo_engine_destroy_object(f.engine,parent);nmo_object_id_t value=eng_2d_entity(f.engine,child)->parent;
+    nmo_engine_destroy_object(f.engine,parent);nmo_object_id_t value=eng_2d_parent(f.engine,child);
     printf("DELETE 2d child-parent=%u expected=%u\n",value,root);fixture_end(&f);ASSERT_EQ(root,value);
 }
 TEST_MAIN_BEGIN()

@@ -2,11 +2,11 @@
  * Kept outside default CI until the corresponding OBJ-D defects are fixed.
  * See docs/behavior-lifetime-semantics.md for expected states and provenance. */
 #include "bb_fixture.h"
-#include "engine/nmo_engine_block.h"
+#include "engine/sdk/nmo_engine_block.h"
 #include "format/nmo_interface_chunk.h"
 #include "object/builtin/nmo_parameterout_schemas.h"
 #include "type/nmo_type_guids.h"
-#include "../../src/engine/engine_internal.h"
+#include "engine/engine_internal.h"
 
 #define NOP NMO_GUID(0x302561c4, 0x0d282980)
 #define IDENTITY NMO_GUID(0x15151652, 0xaeefffd5)
@@ -115,7 +115,7 @@ TEST(lifetime_audit, cross_module_copies_share_one_remap) {
   ASSERT_EQ(NMO_OK,nmo_engine_copy_objects(f.engine,originals,2,false,copies));
   nmo_object_id_t copied_param=0;
   for(size_t i=0;i<f.engine->params.count;i++) {
-    eng_param_t *p=&f.engine->params.data[i];
+    eng_param_t *p=&NMO_ARRAY_DATA(eng_param_t,&f.engine->params)[i];
     const char *name=nmo_engine_object_name(f.engine,p->id);
     if(p->id!=target_param && name && !strcmp(name,"CrossTarget")) copied_param=p->id;
   }
@@ -181,9 +181,9 @@ TEST(lifetime_audit, copy_uses_live_script_collection) {
   ASSERT_TRUE(eng_attach_script(f.engine,other_script,owner));
   nmo_object_id_t copy=0;
   ASSERT_EQ(NMO_OK,nmo_engine_copy_objects(f.engine,&owner,1,false,&copy));
-  int32_t index=eng_map_get(&f.engine->object_map,copy);
-  ASSERT_TRUE(index>=0);
-  uint32_t actual=f.engine->objects.data[index].script_count;
+  eng_object_t *copied_obj=eng_beobject_find(f.engine,copy);
+  ASSERT_NOT_NULL(copied_obj);
+  uint32_t actual=copied_obj->script_count;
   printf("LIVE_SCRIPTS copied_count=%u\n",actual);
   fixture_end(&f);
   ASSERT_EQ(2,actual);
@@ -230,25 +230,25 @@ TEST(lifetime_audit, copied_pending_link_retrigger_matches_nemo2) {
   ASSERT_EQ(NMO_OK,nmo_engine_start(f.engine,NMO_ENGINE_START_NONE));
   int32_t original_index=eng_map_get(&f.engine->node_map,g),input_index=eng_map_get(&f.engine->io_map,in);
   ASSERT_TRUE(original_index>=0&&input_index>=0);
-  f.engine->ios.data[input_index].active=true;
+  eng_set_io_active(f.engine,(uint32_t)input_index,true);
   ASSERT_EQ(NMO_ENGINE_BR_OK,eng_execute_behavior(f.engine,original_index));
-  eng_node_t *original=&f.engine->nodes.data[original_index];
+  eng_node_t *original=&NMO_ARRAY_DATA(eng_node_t,&f.engine->nodes)[original_index];
   ASSERT_EQ(1u,original->delayed_count);
-  ASSERT_EQ(2,f.engine->links.data[original->first_link+1].delay);
+  ASSERT_EQ(2,eng_link_delay(f.engine,original->first_link+1));
   nmo_object_id_t copy=0;
   ASSERT_EQ(NMO_OK,nmo_engine_copy_objects(f.engine,&g,1,false,&copy));
   int32_t copy_index=eng_map_get(&f.engine->node_map,copy);ASSERT_TRUE(copy_index>=0);
-  eng_node_t *copied=&f.engine->nodes.data[copy_index];
+  eng_node_t *copied=&NMO_ARRAY_DATA(eng_node_t,&f.engine->nodes)[copy_index];
   ASSERT_EQ(1u,copied->delayed_count);
   uint32_t delayed_index=copied->first_link+1;
-  ASSERT_EQ(2,f.engine->links.data[delayed_index].delay);
-  ASSERT_FALSE(f.engine->links.data[delayed_index].in_delayed_list);
-  int32_t copied_input=f.engine->indexes.data[copied->first_input];
-  int32_t copied_output=f.engine->indexes.data[copied->first_output];
-  f.engine->ios.data[copied_input].active=true;
+  ASSERT_EQ(2,eng_link_delay(f.engine,delayed_index));
+  ASSERT_FALSE(NMO_ARRAY_DATA(eng_link_t,&f.engine->links)[delayed_index].in_delayed_list);
+  int32_t copied_input=*eng_index(f.engine,copied->first_input);
+  int32_t copied_output=*eng_index(f.engine,copied->first_output);
+  eng_set_io_active(f.engine,(uint32_t)copied_input,true);
   ASSERT_EQ(NMO_ENGINE_BR_OK,eng_execute_behavior(f.engine,copy_index));
-  int32_t remaining=f.engine->links.data[delayed_index].delay;
-  bool active=f.engine->ios.data[copied_output].active;
+  int32_t remaining=eng_link_delay(f.engine,delayed_index);
+  bool active=eng_io_active(f.engine,(uint32_t)copied_output);
   printf("COPY_PENDING libnmo remaining=%d output=%d\n",remaining,active);
   fixture_end(&f);
   ASSERT_TRUE(active);

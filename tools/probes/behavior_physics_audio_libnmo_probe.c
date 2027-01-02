@@ -1,7 +1,7 @@
 // NeMo2 logical audio and Behavior IO acceptance probes.
 #include "bb_fixture.h"
-#include "../../src/engine/engine_internal.h"
-#include "../../src/engine/io/audio/audio_internal.h"
+#include "engine/engine_internal.h"
+#include "engine/io/audio/audio_internal.h"
 #include "object/builtin/nmo_sound_schemas.h"
 #include <math.h>
 #define FADE_IN NMO_GUID(0x742215ea,0x08a06c46)
@@ -20,7 +20,7 @@ static void fade_case(nmo_guid_t guid,int duration,bool no_manager)
  if (no_manager) {
      const eng_manager_desc_t *manager = NULL;
      for (size_t i = 0; i < f.engine->managers.count; i++) {
-         const eng_manager_desc_t *desc = f.engine->managers.data[i].desc;
+         const eng_manager_desc_t *desc = NMO_ARRAY_DATA(eng_manager_t, &f.engine->managers)[i].desc;
          if (nmo_guid_equals(desc->guid, NMO_GUID(0xdce135f6, 0))) manager = desc;
      }
      ASSERT_NOT_NULL(manager);
@@ -51,7 +51,11 @@ TEST(audio_audit,setup_updates_rolloff)
 TEST(audio_audit,source_velocity_divides_by_seconds)
 {
  engine_fixture_t f;fixture_begin_document(&f);nmo_object_id_t sound=fixture_create(&f,NMO_CID_WAVESOUND,"Sound");f.script_id=fixture_add_script(&f,"Script",&f.script_in);fixture_begin_edit(&f);fixture_commit(&f,NULL);
- eng_sound_t*s=eng_sound(f.engine,sound);ASSERT_NOT_NULL(s);s->playing=true;s->type=CK_WAVESOUND_POINT;s->place[0]=1;s->heading[2]=2;f.engine->delta=100;eng_sounds_end_frame(f.engine);ASSERT_FLOAT_EQ(10,s->velocity[0],0.000001f);
+ ASSERT_EQ(NMO_OK,nmo_engine_start(f.engine,NMO_ENGINE_START_NONE));
+ eng_sound_t*s=eng_sound(f.engine,sound);ASSERT_NOT_NULL(s);s->playing=true;s->length=1000.0f;
+ nmo_wavesound_state_t*ws=eng_sound_state_mut(f.engine,sound);ASSERT_NOT_NULL(ws);
+ ws->state_flags=CK_WAVESOUND_POINT;ws->position=(nmo_vector_t){1,0,0};ws->direction=(nmo_vector_t){0,0,2};
+ ASSERT_EQ(NMO_OK,nmo_engine_step(f.engine,100));ASSERT_FLOAT_EQ(10,s->velocity[0],0.000001f);
  fixture_end(&f);
 }
 TEST_MAIN_BEGIN()
